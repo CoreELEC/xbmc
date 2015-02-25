@@ -114,7 +114,7 @@ CGUIDialogSubtitles::CGUIDialogSubtitles(void)
     , m_subtitles(new CFileItemList)
     , m_serviceItems(new CFileItemList)
 {
-  SetLoadType(KEEP_IN_MEMORY);
+  SetLoadType(LOAD_ON_GUI_INIT);
 }
 
 CGUIDialogSubtitles::~CGUIDialogSubtitles(void)

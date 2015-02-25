@@ -27,7 +27,7 @@ using namespace PVR;
 CGUIDialogVideoOSD::CGUIDialogVideoOSD(void)
     : CGUIDialog(WINDOW_DIALOG_VIDEO_OSD, "VideoOSD.xml")
 {
-  SetLoadType(KEEP_IN_MEMORY);
+  SetLoadType(LOAD_ON_GUI_INIT);
 }
 
 CGUIDialogVideoOSD::~CGUIDialogVideoOSD(void) = default;
