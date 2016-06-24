@@ -125,6 +125,7 @@ protected:
     int queueLevel = 0;
     int syncType = -1;
     int disconAdjustCounter = 0;
+    int sampleRate = 0;
     bool passthrough = false;
   };
 
