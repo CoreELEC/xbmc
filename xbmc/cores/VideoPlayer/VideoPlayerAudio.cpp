@@ -211,6 +211,7 @@ void CVideoPlayerAudio::UpdatePlayerInfo()
   info.queueLevel = std::min(99, m_messageQueue.GetLevel());
   info.syncType = m_synctype;
   info.disconAdjustCounter = m_disconAdjustCounter;
+  info.sampleRate = m_streaminfo.samplerate;
   if (m_synctype == SYNC_RESAMPLE)
     info.resampleRatio = m_audioSink.GetResampleRatio();
   info.passthrough = m_pAudioCodec && m_pAudioCodec->NeedPassthrough();
@@ -739,6 +740,10 @@ std::string CVideoPlayerAudio::GetPlayerInfo()
   stream << "aq:" << std::setw(2) << info.queueLevel;
   stream << "% " << std::fixed << std::setprecision(3) << m_messageQueue.GetTimeSize();
   stream << "s, Kb/s:" << std::fixed << std::setprecision(2) << info.bitrate / 1024.0;
+  stream << ", ac:" << m_processInfo.GetAudioDecoderName();
+  if (!info.passthrough)
+    stream << ", chan:" << m_processInfo.GetAudioChannels();
+  stream << ", " << info.sampleRate / 1000 << " kHz";
 
   // print a/v discontinuity adjustments counter when audio is not resampled (passthrough mode)
   if (info.syncType == SYNC_DISCON)
