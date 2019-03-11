@@ -112,7 +112,6 @@ void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAu
 {
   m_pAudioCodec = std::move(codec);
 
-  m_processInfo.ResetAudioCodecInfo();
 
   /* store our stream hints */
   m_streaminfo = hints;
@@ -196,6 +195,11 @@ void CVideoPlayerAudio::CloseStream(bool bWaitForBuffers)
   {
     m_pAudioCodec->Dispose();
     m_pAudioCodec.reset();
+  }
+
+  {
+    std::unique_lock lock(m_info_section);
+    m_info = SInfo{};
   }
 }
 
