@@ -93,6 +93,9 @@ ifeq ($(OS),linux)
     DEPENDS += libva nv-codec-headers
     LIBVA = libva
     NVCODECHEADERS = nv-codec-headers
+  else ifeq ($(TARGET_PLATFORM),aml)
+    DEPENDS += libxkbcommon libinput libudev libevdev mtdev
+    DEPENDS += libamcodec
   endif
 
   ifneq (,$(findstring wayland,$(TARGET_PLATFORM)))
