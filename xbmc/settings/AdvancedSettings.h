@@ -438,6 +438,8 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     uint32_t m_nfsMaxConnections; // per export
     uint32_t m_smbMaxConnections; // per server, where libsmbclient takes calls on several threads
 
+    int  m_videoDecoderTimeout;
+
   private:
     void Initialize();
     void Clear();
