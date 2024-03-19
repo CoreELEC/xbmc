@@ -123,6 +123,7 @@ protected:
     double bitrate = 0.0;
     double resampleRatio = 0.0;
     int queueLevel = 0;
+    int dataLevel = 0;
     int syncType = -1;
     int disconAdjustCounter = 0;
     int sampleRate = 0;
