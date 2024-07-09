@@ -549,6 +549,7 @@ void CGraphicContext::SetVideoResolutionInternal(RESOLUTION res, bool forceUpdat
   int origScreenWidth = m_iScreenWidth;
   int origScreenHeight = m_iScreenHeight;
   float origFPSOverride = m_fFPSOverride;
+  const RenderStereoMode origAppliedStereoMode = m_appliedStereoMode;
 
   UpdateInternalStateWithResolution(res);
   RESOLUTION_INFO info_org  = CDisplaySettings::GetInstance().GetResolutionInfo(res);
@@ -588,6 +589,7 @@ void CGraphicContext::SetVideoResolutionInternal(RESOLUTION res, bool forceUpdat
     m_iScreenWidth = origScreenWidth;
     m_iScreenHeight = origScreenHeight;
     m_fFPSOverride = origFPSOverride;
+    m_appliedStereoMode = origAppliedStereoMode;
     if (IsValidResolution(lastRes))
     {
       m_Resolution = lastRes;
@@ -648,6 +650,7 @@ void CGraphicContext::ApplyVideoResolution(RESOLUTION res)
 
 void CGraphicContext::UpdateInternalStateWithResolution(RESOLUTION res)
 {
+  m_appliedStereoMode = m_stereoMode;
   RESOLUTION_INFO info_mod = GetResInfo(res);
 
   m_iScreenWidth = info_mod.iWidth;
@@ -700,7 +703,7 @@ void CGraphicContext::ResetScreenParameters(RESOLUTION res)
   info.fPixelRatio = 1.0f;
   info.iScreenWidth = info.iWidth;
   info.iScreenHeight = info.iHeight;
-  ResetOverscan(res, info.Overscan);
+  ResetOverscan(info);
 }
 
 void CGraphicContext::Clear()
@@ -727,14 +730,10 @@ const RESOLUTION_INFO CGraphicContext::GetResInfo(RESOLUTION res) const
 {
   RESOLUTION_INFO info = CDisplaySettings::GetInstance().GetResolutionInfo(res);
 
-  if (m_stereoMode == RenderStereoMode::SPLIT_HORIZONTAL)
+  if (m_appliedStereoMode == RenderStereoMode::SPLIT_HORIZONTAL)
   {
-    if((info.dwFlags & D3DPRESENTFLAG_MODE3DTB) == 0)
-    {
-      info.fPixelRatio     /= 2;
-      info.iBlanking        = 0;
-      info.dwFlags         |= D3DPRESENTFLAG_MODE3DTB;
-    }
+    info.fPixelRatio     /= 2;
+    info.iBlanking        = 0;
     info.iHeight          = (info.iHeight         - info.iBlanking) / 2;
     info.Overscan.top    /= 2;
     info.Overscan.bottom  = (info.Overscan.bottom - info.iBlanking) / 2;
@@ -743,22 +742,17 @@ const RESOLUTION_INFO CGraphicContext::GetResInfo(RESOLUTION res) const
 
   if (m_stereoMode == RenderStereoMode::HARDWAREBASED)
   {
-    if((info.dwFlags & D3DPRESENTFLAG_MODE3DFP) == 0)
+    if((info.dwFlags & D3DPRESENTFLAG_MODE3DFP) == D3DPRESENTFLAG_MODE3DFP)
     {
-      info.iBlanking      = info.iScreenHeight == 1080 ? 45 : 30;
-      info.dwFlags       |= D3DPRESENTFLAG_MODE3DFP;
+      info.iBlanking        = info.iScreenHeight == 1080 ? 45 : 30;
+      info.Overscan.bottom  = info.iScreenHeight;
     }
-    info.Overscan.bottom  = info.iScreenHeight;
   }
 
-  if(m_stereoMode == RenderStereoMode::SPLIT_VERTICAL)
+  if(m_appliedStereoMode == RenderStereoMode::SPLIT_VERTICAL)
   {
-    if((info.dwFlags & D3DPRESENTFLAG_MODE3DSBS) == 0)
-    {
-      info.fPixelRatio     *= 2;
-      info.iBlanking        = 0;
-      info.dwFlags         |= D3DPRESENTFLAG_MODE3DSBS;
-    }
+    info.fPixelRatio     *= 2;
+    info.iBlanking        = 0;
     info.iWidth           = (info.iWidth         - info.iBlanking) / 2;
     info.Overscan.left   /= 2;
     info.Overscan.right   = (info.Overscan.right - info.iBlanking) / 2;
@@ -780,19 +774,19 @@ void CGraphicContext::SetResInfo(RESOLUTION res, const RESOLUTION_INFO& info)
   curr.fPixelRatio = info.fPixelRatio;
   curr.guiInsets = info.guiInsets;
 
-  if(info.dwFlags & D3DPRESENTFLAG_MODE3DSBS)
+  if (m_appliedStereoMode == RenderStereoMode::SPLIT_VERTICAL)
   {
+    curr.Overscan.left   = info.Overscan.left   * 2;
     curr.Overscan.right  = info.Overscan.right  * 2 + info.iBlanking;
-    if((curr.dwFlags & D3DPRESENTFLAG_MODE3DSBS) == 0)
-      curr.fPixelRatio /= 2.0f;
+    curr.fPixelRatio /= 2.0f;
   }
 
-  if(info.dwFlags & D3DPRESENTFLAG_MODE3DTB)
+  if (m_appliedStereoMode == RenderStereoMode::SPLIT_HORIZONTAL)
   {
+    curr.Overscan.top    = info.Overscan.top    * 2;
     curr.Overscan.bottom = info.Overscan.bottom * 2 + info.iBlanking;
     curr.iSubtitles      = info.iSubtitles      * 2 + info.iBlanking;
-    if((curr.dwFlags & D3DPRESENTFLAG_MODE3DTB) == 0)
-      curr.fPixelRatio *= 2.0f;
+    curr.fPixelRatio *= 2.0f;
   }
 }
 
@@ -1071,7 +1065,8 @@ void CGraphicContext::UpdateCameraPosition(const CPoint &camera, const float &fa
       m_stereoView != RenderStereoView::OFF)
   {
     RESOLUTION_INFO res = GetResInfo();
-    RESOLUTION_INFO desktop = GetResInfo(RES_DESKTOP);
+    const RESOLUTION_INFO& desktop =
+        CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP);
     float scaleRes = (static_cast<float>(res.iWidth) / static_cast<float>(desktop.iWidth));
     float scaleX = static_cast<float>(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_LOOKANDFEEL_STEREOSTRENGTH)) * scaleRes;
     stereoFactor = factor * (m_stereoView == RenderStereoView::LEFT ? scaleX : -scaleX);
