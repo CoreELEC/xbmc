@@ -387,6 +387,7 @@ protected:
   std::stack<UITransform, std::vector<UITransform>> m_transforms;
   RenderStereoView m_stereoView = RenderStereoView::OFF;
   RenderStereoMode m_stereoMode = RenderStereoMode::OFF;
+  RenderStereoMode m_appliedStereoMode{RenderStereoMode::OFF};
   StreamHdrType m_hdrType = StreamHdrType::HDR_TYPE_NONE;
 
   bool m_isTransferPQ{false};
