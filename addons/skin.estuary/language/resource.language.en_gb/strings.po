@@ -899,7 +899,11 @@ msgctxt "#31179"
 msgid "Next aired (Skin Info Service)"
 msgstr ""
 
-#empty strings from id 31180 to 31596
+#: /xml/Variables.xml
+msgctxt "#31180"
+msgid "Playerprocessinfo"
+
+#empty strings from id 31181 to 31596
 
 #: /xml/Includes_SettingsDialog.xml
 #. Button to select Player Process Info window
