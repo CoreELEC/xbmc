@@ -260,7 +260,6 @@ CBitstreamConverter::CBitstreamConverter()
   m_removeDovi = false;
   m_removeHdr10Plus = false;
   m_setDoviZeroLevel5 = false;
-  m_dovi_el_type = ELType::TYPE_NONE;
 }
 
 CBitstreamConverter::~CBitstreamConverter()
@@ -719,6 +718,8 @@ bool CBitstreamConverter::BitstreamConvert(const uint8_t* pData, int iSize)
   }
   else
   {
+    if (!m_doviELTested)
+      ProcessAnnexB(m_convertPacket->data, m_convertPacket->size);
     if (!m_convertPacket->data || m_convertPacket->size <= 0)
     {
       av_packet_unref(m_convertPacket);
@@ -747,8 +748,10 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
 #endif
 
   std::vector<uint8_t> finalPrefixSeiNalu;
+  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5};
   m_rewriteBuffer.clear();
-  m_rewriteBuffer.reserve(static_cast<size_t>(size));
+  if (rewrite)
+    m_rewriteBuffer.reserve(static_cast<size_t>(size));
   while (nalStart < bufferEnd)
   {
     while (nalStart < bufferEnd && !*nalStart)
@@ -811,7 +814,7 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
       }
     }
 
-    if (writeBuffer)
+    if (rewrite && writeBuffer)
     {
       const size_t startCodeSize{m_rewriteBuffer.empty() || unitType == HEVC_NAL_UNSPEC62 ? 4U
                                                                                           : 3U};
@@ -847,6 +850,9 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
 
     nalStart = nalEnd;
   }
+
+  if (!rewrite)
+    return true;
 
   if (m_rewriteBuffer.empty())
     return false;
@@ -1321,7 +1327,7 @@ bool CBitstreamConverter::h264_sequence_header(const uint8_t *data, const uint32
 
 #ifdef HAVE_LIBDOVI
 // Processes Dolby Vision RPU
-//   - Updates `m_dovi_el_type` according to the current header
+//   - Sets `m_doviIsFEL` flag to true when DV is profile 7 / FEL
 //   - Converts to profile 8.1 if `m_convert_dovi` is enabled
 //   - Sets level 5 metadata to 0 offsets if `m_setDoviZeroLevel5` is enabled
 //
@@ -1329,8 +1335,8 @@ bool CBitstreamConverter::h264_sequence_header(const uint8_t *data, const uint32
 // May be NULL if no processing was done or if parsing errored
 const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSize)
 {
-  // early exit if no processing option is enabled
-  if (!m_convert_dovi && !m_setDoviZeroLevel5)
+  // early exit if no processing option is enabled and EL type is already tested
+  if (m_doviELTested && !m_convert_dovi && !m_setDoviZeroLevel5)
     return NULL;
 
   DoviRpuOpaque* rpu = dovi_parse_unspec62_nalu(buf, nalSize);
@@ -1345,7 +1351,7 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
   int ret = 0;
   bool processed = false;
 
-  if (m_convert_dovi || m_dovi_el_type == ELType::TYPE_NONE)
+  if (m_convert_dovi || !m_doviELTested)
   {
     const DoviRpuDataHeader* header = dovi_rpu_get_header(rpu);
     if (!header)
@@ -1354,13 +1360,14 @@ const DoviData* CBitstreamConverter::processDoviRpu(uint8_t* buf, uint32_t nalSi
       return rpuData;
     }
 
-    if (m_dovi_el_type == ELType::TYPE_NONE && header->el_type &&
-        (header->guessed_profile == 4 || header->guessed_profile == 7))
+    if (!m_doviELTested)
     {
-      if (StringUtils::EqualsNoCase(header->el_type, "FEL"))
-        m_dovi_el_type = ELType::TYPE_FEL;
-      else if (StringUtils::EqualsNoCase(header->el_type, "MEL"))
-        m_dovi_el_type = ELType::TYPE_MEL;
+      if (header->el_type && (header->guessed_profile == 4 || header->guessed_profile == 7))
+      {
+        if (StringUtils::EqualsNoCase(header->el_type, "FEL"))
+          m_doviIsFEL = true;
+      }
+      m_doviELTested = true;
     }
 
     if (m_convert_dovi && header->guessed_profile == 7)
