@@ -1084,6 +1084,16 @@ bool CAMLDisplay::aml_mode_to_resolution(const char *mode, RESOLUTION_INFO *res)
   res->bFullScreen   = true;
   res->iSubtitles    = (int)(0.965 * res->iHeight);
   res->fPixelRatio   = 1.0f;
+
+  // Fix pixel ratio when 4:3 resolution is used on wide screen
+  // 1440 and 2880 wide sd modes span the same picture as 720 wide ones
+  const float res_ratio = static_cast<float>(res->iScreenWidth) / res->iScreenHeight;
+  if (res_ratio < 1.65f && aml_display_is_widescreen())
+    res->fPixelRatio = (16.0f / 9.0f) / res_ratio;
+  else if (res_ratio > 1.8f && res->iScreenHeight <= 576)
+    res->fPixelRatio =
+      (aml_display_is_widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f) * res->iHeight / res->iWidth;
+
   res->strId         = fromMode;
   res->strMode       = StringUtils::Format("{:d}x{:d} @ {:.2f}{} - Full Screen", res->iScreenWidth, res->iScreenHeight, res->fRefreshRate,
     res->dwFlags & D3DPRESENTFLAG_INTERLACED ? "i" : "");
