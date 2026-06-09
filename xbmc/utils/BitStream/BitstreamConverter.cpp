@@ -660,7 +660,7 @@ bool CBitstreamConverter::BitstreamConvert(const uint8_t* pData, int iSize)
   }
   else
   {
-    if (!m_doviELTested)
+    if (!m_Hdr10PlusTested || !m_doviELTested)
       ProcessAnnexB(m_convertPacket->data, m_convertPacket->size);
     if (!m_convertPacket->data || m_convertPacket->size <= 0)
     {
@@ -718,12 +718,15 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
       writeBuffer = false;
 
     // Try removing HDR10+ only if the NAL is big enough, optimization
-    if (m_removeHdr10Plus && unitType == HEVC_NAL_SEI_PREFIX && nalSize >= 7)
+    if ((m_removeHdr10Plus || !m_Hdr10PlusTested) && unitType == HEVC_NAL_SEI_PREFIX &&
+        nalSize >= 7)
     {
       std::tie(containsHdr10Plus, finalPrefixSeiNalu) =
           CHevcSei::RemoveHdr10PlusFromSeiNalu(nalStart, nalSize);
-
       if (containsHdr10Plus)
+        m_IsHdr10Plus = true;
+
+      if (containsHdr10Plus && m_removeHdr10Plus)
       {
         if (!finalPrefixSeiNalu.empty())
         {
@@ -801,6 +804,8 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
     if (containsHdr10Plus && !finalPrefixSeiNalu.empty())
       finalPrefixSeiNalu.clear();
   }
+
+  m_Hdr10PlusTested = true;
 
   if (!rewrite)
     return true;
