@@ -49,6 +49,10 @@ public:
   static std::optional<const CHevcSei*> FindHdr10PlusSeiMessage(
       const std::vector<uint8_t>& buf, const std::vector<CHevcSei>& messages);
 
+  // Returns true if NALU SEI payload contains a HDR10+ SEI message.
+  static bool ContainsHdr10Plus(
+      const uint8_t* inData, const size_t inDataLen);
+
   // Returns a pair with:
   //   1) a bool for whether or not the NALU SEI payload contains a HDR10+ SEI message.
   //   2) a vector of bytes:
@@ -62,4 +66,7 @@ private:
   static int ParseSeiMessage(CBitstreamReader& br, std::vector<CHevcSei>& messages);
 
   static std::vector<CHevcSei> ParseSeiRbspInternal(const uint8_t* buf, const size_t len);
+
+  static std::optional<std::tuple<std::vector<uint8_t>, std::vector<CHevcSei>, const CHevcSei*>>
+      FindHdr10Plus(const uint8_t* inData, const size_t inDataLen);
 };
