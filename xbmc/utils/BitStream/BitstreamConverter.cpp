@@ -660,7 +660,7 @@ bool CBitstreamConverter::BitstreamConvert(const uint8_t* pData, int iSize)
   }
   else
   {
-    if (!m_doviELTested)
+    if (!m_Hdr10PlusTested || !m_doviELTested)
       ProcessAnnexB(m_convertPacket->data, m_convertPacket->size);
     if (!m_convertPacket->data || m_convertPacket->size <= 0)
     {
@@ -716,17 +716,23 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
       writeBuffer = false;
 
     // Try removing HDR10+ only if the NAL is big enough, optimization
-    if (m_removeHdr10Plus && unitType == HEVC_NAL_SEI_PREFIX && nalSize >= 7 &&
+    if ((m_removeHdr10Plus || !m_Hdr10PlusTested) && unitType == HEVC_NAL_SEI_PREFIX &&
+        nalSize >= 7 &&
         CHevcSei::RemoveHdr10PlusFromSeiNalu(nalStart, nalSize, m_seiBuffer, m_seiMessages))
     {
-      if (!m_seiBuffer.empty())
+      m_IsHdr10Plus = true;
+
+      if (m_removeHdr10Plus)
       {
-        bufferToWrite = m_seiBuffer.data();
-        finalNalSize = static_cast<int32_t>(m_seiBuffer.size());
-      }
-      else
-      {
-        writeBuffer = false;
+        if (!m_seiBuffer.empty())
+        {
+          bufferToWrite = m_seiBuffer.data();
+          finalNalSize = static_cast<int32_t>(m_seiBuffer.size());
+        }
+        else
+        {
+          writeBuffer = false;
+        }
       }
     }
 
@@ -791,6 +797,8 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
     }
 #endif
   }
+
+  m_Hdr10PlusTested = true;
 
   if (!rewrite)
     return true;
