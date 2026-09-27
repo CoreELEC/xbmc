@@ -1007,11 +1007,13 @@ void CVideoPlayerVideo::Flush(bool sync)
 void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
 {
   const double subtitlePts = pts - m_iSubtitleDelay;
+  // match at mid-frame so a start rounded just past the frame pts binds to it
+  const double matchPts = pts + pSource->iDuration / 2;
   std::unique_lock lock(*m_pOverlayContainer);
 
   // remove any overlays that are out of time
   if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
-    m_pOverlayContainer->CleanUp(subtitlePts);
+    m_pOverlayContainer->CleanUp(matchPts - m_iSubtitleDelay);
 
   // Check all overlays and render those that should be rendered, based on time and forced
   // Both forced and subs should check timing
@@ -1020,7 +1022,7 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
     if (!pOverlay->bForced && !m_bRenderSubs)
       continue;
 
-    const double overlayPts = pOverlay->bForced ? pts : subtitlePts;
+    const double overlayPts = pOverlay->bForced ? matchPts : matchPts - m_iSubtitleDelay;
     if (pOverlay->iPTSStartTime <= overlayPts &&
         (pOverlay->iPTSStopTime > overlayPts || pOverlay->iPTSStopTime == 0))
     {
@@ -1030,7 +1032,7 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
           m_renderManager.AddOverlay(child, child->bForced ? pts : subtitlePts);
       }
       else
-        m_renderManager.AddOverlay(pOverlay, overlayPts);
+        m_renderManager.AddOverlay(pOverlay, pOverlay->bForced ? pts : subtitlePts);
     }
   }
 }
