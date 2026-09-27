@@ -26,6 +26,7 @@
 #include "windowing/WinSystem.h"
 
 #include <cmath>
+#include <memory>
 
 // GLES2.0 cant do CLAMP, but can do CLAMP_TO_EDGE.
 #define GL_CLAMP GL_CLAMP_TO_EDGE
@@ -198,9 +199,12 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
       paletteOverride = &convertedPalette;
     }
 
-    std::vector<uint32_t> rgba(static_cast<size_t>(o.width) * o.height);
-    convert_rgba(o, m_pma && !limitedRange, rgba, paletteOverride);
-    LoadTexture(GL_TEXTURE_2D, o.width, o.height, o.width * 4, &m_u, &m_v, false, rgba.data());
+    uint32_t lut[256];
+    BuildRGBALut(paletteOverride ? *paletteOverride : o.palette, m_pma && !limitedRange, lut);
+
+    auto rgba = std::make_unique_for_overwrite<uint32_t[]>(static_cast<size_t>(o.width) * o.height);
+    ConvertIndices(o.pixels.data(), o.linesize, o.width, o.height, lut, rgba.get());
+    LoadTexture(GL_TEXTURE_2D, o.width, o.height, o.width * 4, &m_u, &m_v, false, rgba.get());
   }
 
   glBindTexture(GL_TEXTURE_2D, 0);
