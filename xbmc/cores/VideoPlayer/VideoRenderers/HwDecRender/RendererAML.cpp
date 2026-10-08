@@ -240,7 +240,8 @@ std::shared_ptr<CAMLCodec> CRendererAML::QueueFrame(int index, bool setVideoRect
   {
     uint64_t pts = amli->m_omxPts;
     const bool newDecoder = m_prevCodec.lock() != amli->m_amlCodec;
-    if (pts != m_prevVPts)
+    // a new decoder can start at the pts the previous one ended on
+    if (pts != m_prevVPts || newDecoder)
     {
       const bool dropFrame = newDecoder && amli->m_amlCodec->IsRealtimeStream();
       if (drop)
