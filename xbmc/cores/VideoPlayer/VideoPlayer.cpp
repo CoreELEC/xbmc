@@ -2740,6 +2740,7 @@ void CVideoPlayer::HandlePlaySpeed()
       m_VideoPlayerVideo->SendMessage(
           std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, m_clock.GetClock()), 1);
       m_seekStart = false;
+      m_renderManager.ShowVideo(true);
     }
     else if (video && audio && !deferNoPts && !m_startHeldForLead)
     {
@@ -2801,6 +2802,9 @@ void CVideoPlayer::HandlePlaySpeed()
       m_VideoPlayerVideo->SendMessage(
           std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, clock), 1);
       SetCaching(CACHESTATE_DONE);
+      // the video thread may be blocked waiting for a buffer that only frees once video shows
+      if (m_VideoPlayerVideo->IsInited())
+        m_renderManager.ShowVideo(true);
       UpdatePlayState(0);
 
       m_syncTimer.Set(3000ms);
