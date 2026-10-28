@@ -93,6 +93,7 @@ void CAudioSinkAE::Destroy(bool finish)
   m_bPassthrough = false;
   m_bPaused = true;
   m_playingPts = DVD_NOPTS_VALUE;
+  m_syncErrorHandedOver = false;
 }
 
 unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
@@ -110,6 +111,7 @@ unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
     unsigned int newTime = info.errortime;
     if (newTime != m_syncErrorTime)
     {
+      m_syncErrorHandedOver = info.syncErrorHandedOver;
       m_syncErrorTime = info.errortime;
       m_syncError = info.error / 1000 * DVD_TIME_BASE;
       m_resampleRatio = info.rr;
@@ -119,6 +121,7 @@ unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
   {
     m_syncErrorTime = 0;
     m_syncError = 0.0;
+    m_syncErrorHandedOver = false;
   }
 
   // Use wall-clock deadline independent of playback speed (fixes dimensional error
@@ -209,6 +212,7 @@ void CAudioSinkAE::Pause()
   }
   CLog::Log(LOGDEBUG,"CDVDAudio::Pause - pausing audio stream");
   m_playingPts = DVD_NOPTS_VALUE;
+  m_syncErrorHandedOver = false;
 }
 
 void CAudioSinkAE::Hold()
@@ -263,6 +267,7 @@ void CAudioSinkAE::Flush()
   m_playingPts = DVD_NOPTS_VALUE;
   m_syncError = 0.0;
   m_syncErrorTime = 0;
+  m_syncErrorHandedOver = false;
 }
 
 void CAudioSinkAE::AbortAddPackets()
@@ -354,6 +359,13 @@ double CAudioSinkAE::GetSyncError()
 void CAudioSinkAE::SetSyncErrorCorrection(double correction)
 {
   m_syncError += correction;
+}
+
+bool CAudioSinkAE::TakeHandedOverSyncError()
+{
+  const bool handedOver{m_syncErrorHandedOver};
+  m_syncErrorHandedOver = false;
+  return handedOver;
 }
 
 double CAudioSinkAE::GetResampleRatio()
