@@ -241,6 +241,7 @@ protected:
     double m_syncError;
     unsigned int m_errorTime;
     CAESyncInfo::AESyncState m_syncState;
+    bool m_syncErrorHandedOver{false};
   };
   std::vector<StreamStats> m_streamStats;
   // Output time in seconds of samples or, when not outputting PCM, packets
