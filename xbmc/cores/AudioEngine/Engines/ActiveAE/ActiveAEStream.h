@@ -292,6 +292,8 @@ protected:
   CAESyncInfo::AESyncState m_syncState;
   // Whether the start error was left to the player's clock and no error was averaged since
   bool m_startHandedOver{false};
+  // the part of the muted frames' duration their whole-millisecond pause bursts left out
+  double m_pauseBurstCarry{0.0};
 };
 }
 
