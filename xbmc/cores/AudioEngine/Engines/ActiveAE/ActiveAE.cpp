@@ -2432,11 +2432,13 @@ bool CActiveAE::RunStages()
       // the phase, and keeps only measurements taken under the phase read before them
       if ((*it)->m_syncState == CAESyncInfo::SYNC_MUTE)
       {
+        double shift{0.0};
         double period{0.0};
-        const int syncPhaseId = (*it)->m_pClock->GetSyncPhaseId(period);
+        const int syncPhaseId = (*it)->m_pClock->FollowSyncPhase(shift, period);
         if (syncPhaseId != (*it)->m_syncPhaseId)
         {
           (*it)->m_syncPhaseId = syncPhaseId;
+          (*it)->m_syncShift = shift;
           (*it)->m_syncError.Flush(100ms);
         }
       }
@@ -2960,6 +2962,31 @@ double CActiveAE::FillSyncPad(CActiveAEStream* stream, CSampleBuffer* buf, doubl
   return static_cast<double>(framesToDelay) * 1000 / buf->pkt->config.sample_rate * speed;
 }
 
+double CActiveAE::SkipSyncSamples(CActiveAEStream* stream, CSampleBuffer* buf, double ms)
+{
+  if (m_mode == MODE_RAW)
+  {
+    // before anything was heard, the next calls pause for what a skip took too much
+    const double frame = stream->m_format.m_streamInfo.GetDuration();
+    if (stream->m_silentSinceSyncStart ? std::lround(ms) <= 0 : ms <= frame / 2)
+      return 0.0;
+    buf->pkt->nb_samples = 0;
+    return frame;
+  }
+
+  // skipped samples cover media at the speed they were produced at
+  int framesToSkip =
+      static_cast<int>(std::lround(ms / buf->mediaSpeed / 1000 * buf->pkt->config.sample_rate));
+  if (framesToSkip > buf->pkt->nb_samples)
+    framesToSkip = buf->pkt->nb_samples;
+  const int bytesToSkip =
+      framesToSkip * buf->pkt->bytes_per_sample * buf->pkt->config.channels / buf->pkt->planes;
+  for (int i = 0; i < buf->pkt->planes; i++)
+    memmove(buf->pkt->data[i], buf->pkt->data[i] + bytesToSkip, buf->pkt->linesize - bytesToSkip);
+  buf->pkt->nb_samples -= framesToSkip;
+  return static_cast<double>(framesToSkip) * 1000 / buf->pkt->config.sample_rate * buf->mediaSpeed;
+}
+
 CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
 {
   CSampleBuffer *ret = NULL;
@@ -2994,8 +3021,9 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     stream->m_silentSinceSyncStart = true;
     const bool seekStart{stream->m_pClock->TakeSeekStart()};
     stream->m_seekStart = m_mode != MODE_RAW && (seekStart || stream->m_seekStart);
+    stream->m_shiftPad = 0.0;
     double period{0.0};
-    stream->m_syncPhaseId = stream->m_pClock->GetSyncPhaseId(period);
+    stream->m_syncPhaseId = stream->m_pClock->FollowSyncPhase(stream->m_syncShift, period);
     stream->m_syncSinkReports = m_stats.GetSinkReports();
     CLog::Log(LOGDEBUG,"ActiveAE - start sync of audio stream");
   }
@@ -3012,7 +3040,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     // the start sync measures against one published clock sync phase
     double phasePeriod{0.0};
     double startError{0.0};
-    const int syncPhaseId = stream->m_pClock->GetSyncPhaseId(phasePeriod);
+    const int syncPhaseId = stream->m_pClock->FollowSyncPhase(stream->m_syncShift, phasePeriod);
     if (!stream->m_drain && (syncPhaseId == -1 || syncPhaseId != stream->m_syncPhaseId))
     {
       // held audio with a time, not measured late, waits behind silence for the measurement after
@@ -3068,6 +3096,29 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
       stream->m_seekStart = false;
     }
   }
+  else if (m_mode != MODE_RAW || (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST &&
+                                  stream->m_silentSinceSyncStart))
+  {
+    // the clock moved by a known shift, so samples follow it exactly and no average spans it
+    double shift{0.0};
+    double period{0.0};
+    stream->m_pClock->FollowSyncPhase(shift, period);
+    if (shift != stream->m_syncShift)
+    {
+      const double moved{stream->m_syncShift - shift};
+      stream->m_syncShift = shift;
+      if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC)
+      {
+        stream->m_shiftPad += moved;
+        if (!stream->m_startHandedOver)
+          stream->m_syncError.SetErrorInterval(stream->GetErrorInterval());
+      }
+      else if (stream->m_syncErrorBooked)
+        stream->m_lastSyncError += moved;
+      else
+        stream->m_syncError.SetErrorInterval(100ms);
+    }
+  }
 
   double error;
   double threshold = 100;
@@ -3110,6 +3161,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
         stream->m_resampleMode ? stream->CalcResampleRatio(0.0) : 1.0, m_settings.atempoThreshold);
     // a long average can span a step, so the error to correct is measured anew
     stream->m_syncErrorBooked = false;
+    stream->m_shiftPad = 0.0;
     stream->m_syncError.SetErrorInterval(100ms);
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} above threshold of {:f}", error,
               threshold);
@@ -3172,39 +3224,12 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     else
     {
       CSampleBuffer* buf = stream->m_processingBuffers->m_outputSamples.front();
-      int framesToSkip = static_cast<int>(
-          std::lround(-error / buf->mediaSpeed / 1000 * buf->pkt->config.sample_rate));
-      if (framesToSkip > buf->pkt->nb_samples)
-        framesToSkip = buf->pkt->nb_samples;
-      if (m_mode == MODE_RAW)
-      {
-        // before anything was heard, the next calls pause for what a skip took too much
-        const double frame = stream->m_format.m_streamInfo.GetDuration();
-        if (stream->m_silentSinceSyncStart ? std::lround(-error) > 0 : -error > frame / 2)
-        {
-          stream->m_syncError.Correction(stream->m_format.m_streamInfo.GetDuration());
-          error += stream->m_format.m_streamInfo.GetDuration();
-          buf->pkt->nb_samples = 0;
-        }
-        else
-          corrected = true;
-      }
-      else
-      {
-        int bytesToSkip = framesToSkip * buf->pkt->bytes_per_sample *
-                                  buf->pkt->config.channels / buf->pkt->planes;
-        for (int i=0; i<buf->pkt->planes; i++)
-        {
-          memmove(buf->pkt->data[i], buf->pkt->data[i]+bytesToSkip, buf->pkt->linesize - bytesToSkip);
-        }
-        buf->pkt->nb_samples -= framesToSkip;
-        const double skipped =
-            framesToSkip * 1000.0 / buf->pkt->config.sample_rate * buf->mediaSpeed;
-        stream->m_syncError.Correction(skipped);
-        error += skipped;
-        corrected = framesToSkip == 0 && buf->pkt->nb_samples > 0;
-      }
-      CLog::Log(LOGDEBUG, LOGAUDIO, "ActiveAE::SyncStream - skip frames:{:d} error {:.0f}ms", framesToSkip, error);
+      const double skipped = SkipSyncSamples(stream, buf, -error);
+      stream->m_syncError.Correction(skipped);
+      error += skipped;
+      corrected = skipped == 0 && (m_mode == MODE_RAW || buf->pkt->nb_samples > 0);
+      CLog::Log(LOGDEBUG, LOGAUDIO, "ActiveAE::SyncStream - skip {:.3f}ms error {:.0f}ms", skipped,
+                error);
     }
 
     stream->m_lastSyncError = error;
@@ -3222,6 +3247,45 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     }
 
     return ret;
+  }
+
+  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC && stream->m_shiftPad > 0)
+  {
+    ret = m_silenceBuffers->GetFreeBuffer();
+    if (ret)
+    {
+      const double delayed = FillSyncPad(stream, ret, stream->m_shiftPad);
+      CLog::Log(LOGDEBUG, LOGAUDIO, "ActiveAE::SyncStream - shift pad {:.3f}ms of {:.3f}ms",
+                delayed, stream->m_shiftPad);
+      if (delayed > 0)
+      {
+        stream->m_shiftPad -= delayed;
+        // a shift padded over several passes leaves no average of the samples before its end
+        if (!stream->m_startHandedOver)
+          stream->m_syncError.SetErrorInterval(stream->GetErrorInterval());
+      }
+      else
+      {
+        stream->m_shiftPad = 0.0;
+        ret->Return();
+        ret = nullptr;
+      }
+    }
+  }
+  else if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC && stream->m_shiftPad < 0)
+  {
+    CSampleBuffer* buf = stream->m_processingBuffers->m_outputSamples.front();
+    const double skipped = SkipSyncSamples(stream, buf, -stream->m_shiftPad);
+    CLog::Log(LOGDEBUG, LOGAUDIO, "ActiveAE::SyncStream - shift skip {:.3f}ms of {:.3f}ms", skipped,
+              -stream->m_shiftPad);
+    if (skipped > 0)
+    {
+      stream->m_shiftPad += skipped;
+      if (!stream->m_startHandedOver)
+        stream->m_syncError.SetErrorInterval(stream->GetErrorInterval());
+    }
+    else
+      stream->m_shiftPad = 0.0;
   }
 
   if (!newerror || stream->m_syncState != CAESyncInfo::AESyncState::SYNC_INSYNC)
