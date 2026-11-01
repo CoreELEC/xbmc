@@ -256,6 +256,8 @@ protected:
   //! Set by any thread at a mode apply, cleared by the render thread when it reads m_displayFps
   std::atomic_bool m_displayFpsStale{true};
   std::atomic_int m_videoDelay = {};
+  // the video delay the release and the clock sync phase use, presenter or render thread only
+  int m_appliedVideoDelay{0};
 
   int m_QueueSize = 2;
   int m_QueueSkip = 0;
