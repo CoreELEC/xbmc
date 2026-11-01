@@ -46,6 +46,8 @@ public:
   virtual bool WaitVsync() override;
   virtual bool PresentFrame(int index) override;
   virtual void WakeVsyncPresent() override;
+  virtual int GetPresentLatency() const override;
+  virtual double GetPresentHold(int index) const override;
 
   // Feature support
   virtual bool Supports(ESCALINGMETHOD method) const override { return false; };
