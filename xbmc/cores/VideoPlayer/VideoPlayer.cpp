@@ -1638,6 +1638,7 @@ void CVideoPlayer::Prepare()
   m_CurrentRadioRDS.hint.Clear();
   m_CurrentAudioID3.hint.Clear();
   m_SpeedState.Reset(DVD_NOPTS_VALUE);
+  m_seekStart = false;
   m_offset_pts = 0;
   m_CurrentAudio.lastdts = DVD_NOPTS_VALUE;
   m_CurrentVideo.lastdts = DVD_NOPTS_VALUE;
@@ -2071,6 +2072,7 @@ void CVideoPlayer::Process()
         CloseStreamPlayers(true);
 
         m_syncStartPtsWait.reset();
+        m_seekStart = false;
         m_CurrentAudio.Clear();
         m_CurrentVideo.Clear();
         m_CurrentSubtitle.Clear();
@@ -2702,7 +2704,10 @@ void CVideoPlayer::HandlePlaySpeed()
       m_CurrentAudio.syncState = IDVDStreamPlayer::SYNC_INSYNC;
       m_CurrentAudio.avsync = CCurrentStream::AV_SYNC_NONE;
       m_VideoPlayerAudio->SendMessage(
-          std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, m_clock.GetClock()), 1);
+          std::make_shared<CDVDMsgType<SResyncMsg>>(CDVDMsg::GENERAL_RESYNC,
+                                                    SResyncMsg{m_clock.GetClock(), false}),
+          1);
+      m_seekStart = false;
     }
     else if (syncVideo)
     {
@@ -2712,6 +2717,7 @@ void CVideoPlayer::HandlePlaySpeed()
       m_CurrentVideo.starttimePending = false;
       m_VideoPlayerVideo->SendMessage(
           std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, m_clock.GetClock()), 1);
+      m_seekStart = false;
     }
     else if (video && audio && !deferNoPts)
     {
@@ -2766,8 +2772,10 @@ void CVideoPlayer::HandlePlaySpeed()
       m_CurrentVideo.syncState = IDVDStreamPlayer::SYNC_INSYNC;
       m_CurrentVideo.avsync = CCurrentStream::AV_SYNC_NONE;
       m_CurrentVideo.starttimePending = false;
-      m_VideoPlayerAudio->SendMessage(
-          std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, clock), 1);
+      m_VideoPlayerAudio->SendMessage(std::make_shared<CDVDMsgType<SResyncMsg>>(
+                                          CDVDMsg::GENERAL_RESYNC, SResyncMsg{clock, m_seekStart}),
+                                      1);
+      m_seekStart = false;
       m_VideoPlayerVideo->SendMessage(
           std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, clock), 1);
       SetCaching(CACHESTATE_DONE);
@@ -3630,6 +3638,7 @@ void CVideoPlayer::HandleMessages()
         m_State.lastSeek = m_clock.GetAbsoluteClock();
 
         SeekBuffers(start, accurate, msg.GetSync());
+        m_seekStart = msg.GetSync();
         CLog::Log(LOGDEBUG, LOGVIDEO, "CVideoPlayer::HandleMessages: flush buffers: dts:{:.3f} lastSeek:{:.3f} clock:{:.3f}", start / 1000000., m_State.lastSeek / 1000000.0, m_clock.GetClock() / 1000000.0);
       }
       else if (m_pDemuxer)
@@ -3642,6 +3651,7 @@ void CVideoPlayer::HandleMessages()
         m_State.dts = start;
 
         FlushBuffers(start, false, true);
+        m_seekStart = true;
         if (m_playSpeed != DVD_PLAYSPEED_PAUSE)
         {
           SetPlaySpeed(DVD_PLAYSPEED_NORMAL);
@@ -3694,6 +3704,7 @@ void CVideoPlayer::HandleMessages()
       const auto FinishChapterSeek = [this, &offset, &start, &newChapter, &seekDone, beforeSeek]()
       {
         SeekBuffers(start, true, true);
+        m_seekStart = true;
         if (start != DVD_NOPTS_VALUE)
         {
           if (m_pSubtitleDemuxer)
@@ -5340,6 +5351,7 @@ void CVideoPlayer::FlushBuffers(const double pts,
 {
   m_syncStartPtsWait.reset();
   m_syncWait.reset();
+  m_seekStart = false;
   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
 
   double startpts;
