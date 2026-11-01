@@ -51,7 +51,6 @@ public:
     m_buffer = 0.0;
     m_count = 0;
     m_interval = interval;
-    m_timer.Set(interval);
   }
 
   bool Get(double& error, std::chrono::milliseconds interval = std::chrono::milliseconds(100))
@@ -102,6 +101,7 @@ protected:
   double m_buffer;
   double m_lastError;
   int m_count;
+  // restarted only when an error is published, its start time tells the player of a new error
   XbmcThreads::EndTime<> m_timer;
   // the averaging window opens at its first measurement
   XbmcThreads::EndTime<> m_window;
@@ -280,6 +280,10 @@ protected:
   int m_syncPhaseId{0};
   // the sink reports counted when the start sync began
   unsigned int m_syncSinkReports{0};
+  // the sum in ms of the clock sync phase shifts the audio follows
+  double m_syncShift{0.0};
+  // ms of silence a phase shift still owes, negative for audio it still has to skip
+  double m_shiftPad{0.0};
 };
 }
 
