@@ -337,6 +337,7 @@ bool CRenderManager::Configure()
     m_overlays.Reset();
     OVERLAY::MarkDirty();
     m_overlays.SetStereoMode(m_picture.stereoMode);
+    UpdateLatencyTweak();
 
     m_renderState = STATE_CONFIGURED;
 
@@ -347,7 +348,8 @@ bool CRenderManager::Configure()
 
   m_pConfigPicture.reset();
 
-  m_stateEvent.Set();
+  if (!result)
+    m_stateEvent.Set();
   m_playerPort->VideoParamsChange();
   return result;
 }
@@ -410,8 +412,9 @@ void CRenderManager::FrameMove()
       StopPresentThread();
       if (!Configure())
         return;
-      UpdateLatencyTweak();
       StartPresentThread();
+      // the release lead a waiter reads depends on whether the vsync presenter runs
+      m_stateEvent.Set();
       threadLock.unlock();
       firstFrame = true;
       FrameWait(50ms);
@@ -1510,6 +1513,11 @@ double CRenderManager::CalcReleaseLead(int index)
 
 std::optional<double> CRenderManager::GetReleaseLead()
 {
+  // the render loop holds it until the vsync presenter of a new configuration runs
+  std::unique_lock threadLock(m_presentThreadLock, std::try_to_lock);
+  if (!threadLock)
+    return {};
+
   std::unique_lock lock(m_statelock);
 
   // no lead while the render loop configures the renderer or switches the display mode
