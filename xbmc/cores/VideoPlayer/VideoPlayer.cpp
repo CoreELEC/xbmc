@@ -6804,6 +6804,7 @@ void CVideoPlayer::OnLostDisplay()
 
 void CVideoPlayer::OnResetDisplay()
 {
+  m_renderManager.OnResetDisplay();
   if (!IsPresentationSuspended(SuspendReason::DISPLAY_LOST))
     return;
 
