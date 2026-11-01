@@ -33,6 +33,7 @@ public:
   bool PackTrueHD(const uint8_t* data, int size);
   std::vector<uint8_t> GetOutputFrame();
   bool GetOutputFrame(std::vector<uint8_t>& out);
+  void Reset();
 
 private:
   struct MATState
