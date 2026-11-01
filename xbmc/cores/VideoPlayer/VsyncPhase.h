@@ -35,8 +35,12 @@ public:
   //! has a `picture` to read; an ended one starts again from a reading only with `restart`. At a
   //! whole phase period off, the clock and the phase move by it together.
   double ApplyVsyncPhaseReading(double step, int epoch, bool restart, bool picture);
+  //! Moves a published phase by a change `delay` of the video delay: the video by whole phase
+  //! periods, the clock the audio follows by the rest. No move without a published phase, a phase
+  //! period or at a speed adjust.
+  void ShiftVsyncPhase(double delay);
   //! 0 without a phase, -1 while pending or published at an older epoch, else an id that
-  //! changes at a new epoch and after pending or none
+  //! changes at a new epoch, after pending or none, and at a phase shift
   int GetVsyncPhaseId();
   //! As GetVsyncPhaseId(), with the phase period, 0 without a phase or while the speed is adjusted
   int GetVsyncPhaseId(double& period);
@@ -51,6 +55,7 @@ private:
     PUBLISHED,
   };
 
+  void SetVsyncPhase(double vsyncPhase);
   // a new clock mapping: the phase read on the old one is dropped and waits for a reading
   void DropVsyncPhase();
   // moves `phase` of the phase into the clock, so the clock with the vsync adjust stays
@@ -65,4 +70,6 @@ private:
   int m_epoch{0};
   int m_generation{0};
   int m_readings{0};
+  // the sum of all phase shifts
+  double m_shift{0.0};
 };
