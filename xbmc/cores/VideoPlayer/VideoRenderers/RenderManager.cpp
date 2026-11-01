@@ -39,6 +39,12 @@
 
 using namespace std::chrono_literals;
 
+namespace
+{
+// the video start delay the player assumes for a renderer that cannot report its release lead
+constexpr double UNKNOWN_RELEASE_LEAD_MS = 100.0;
+} // namespace
+
 class CRenderManager::CPresentThread : public CThread
 {
 public:
@@ -256,6 +262,8 @@ bool CRenderManager::Configure()
     m_queued.clear();
     m_discard.clear();
     m_free.clear();
+    m_startSource = -1;
+    m_startShowsAlone = false;
     m_presentsource = -1;
     m_presentsourcePast = -1;
     m_guiPresentSource = -1;
@@ -468,8 +476,11 @@ void CRenderManager::PresentFromVsync()
 
   if (m_presentstep == PRESENT_FRAME)
   {
+    const bool presented = m_pRenderer->PresentFrame(m_presentsource);
+    if (presented && m_presentsource == m_startSource)
+      m_startShowsAlone = m_pRenderer->IsProgressiveFrame(m_presentsource);
     // no new picture, or nothing shown yet: pair at once
-    if (!m_pRenderer->PresentFrame(m_presentsource) || m_planeSource == -1)
+    if (!presented || m_planeSource == -1)
       m_planeSource = m_presentsource;
     m_presentstep = m_queued.empty() ? PRESENT_IDLE : PRESENT_READY;
   }
@@ -586,6 +597,8 @@ bool CRenderManager::Flush(bool wait, bool saveBuffers)
         m_queued.clear();
         m_discard.clear();
         m_free.clear();
+        m_startSource = -1;
+        m_startShowsAlone = false;
         m_presentsource = -1;
         m_presentsourcePast = -1;
         m_guiPresentSource = -1;
@@ -977,8 +990,6 @@ void CRenderManager::UpdateResolution()
   {
     if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() && CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenRoot())
     {
-      auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now() - m_videostarted);
-
       if (m_amdv_wait_delay == -1)
         return;
 
@@ -987,8 +998,7 @@ void CRenderManager::UpdateResolution()
         m_amdv_wait_delay--;
         return;
       }
-      else if (!CServiceBroker::GetDataCacheCore().IsVideoHwDecoder() || aml_video_started() ||
-               elapsed > std::chrono::seconds(m_render_timeout))
+      else if (IsSwitchGateOpen())
       {
         const RenderStereoMode user_stereo_mode =
           CServiceBroker::GetGUI()->GetStereoscopicsManager().GetStereoModeByUser();
@@ -1027,6 +1037,12 @@ void CRenderManager::UpdateResolution()
   }
 }
 
+bool CRenderManager::IsSwitchGateOpen() const
+{
+  return !CServiceBroker::GetDataCacheCore().IsVideoHwDecoder() || aml_video_started() ||
+         std::chrono::system_clock::now() - m_videostarted > std::chrono::seconds(m_render_timeout);
+}
+
 void CRenderManager::TriggerUpdateResolution(float fps, int width, int height, std::string &stereomode)
 {
   if (width)
@@ -1036,7 +1052,10 @@ void CRenderManager::TriggerUpdateResolution(float fps, int width, int height, s
     m_picture.iHeight = height;
     m_picture.stereoMode = stereomode;
   }
-  m_videostarted = std::chrono::system_clock::now();
+  {
+    std::unique_lock lock(m_statelock);
+    m_videostarted = std::chrono::system_clock::now();
+  }
   m_bTriggerUpdateResolution = true;
 }
 
@@ -1146,6 +1165,8 @@ bool CRenderManager::AddVideoPicture(const VideoPicture& picture, volatile std::
 
   if (wait)
   {
+    m_startSource = index;
+    m_startShowsAlone = false;
     m_forceNext = true;
     XbmcThreads::EndTime<> endtime(200ms);
     while (m_presentstep == PRESENT_READY)
@@ -1267,17 +1288,8 @@ void CRenderManager::PrepareNextRender()
       1.0 / static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS()) *
       DVD_TIME_BASE;
 
-  const int presentLatency = m_pRenderer->GetPresentLatency();
-  const double displayLatency =
-      presentLatency >= 0
-          ? presentLatency * 1000.0 / m_displayFps + m_pRenderer->GetPresentHold(m_queued.front())
-          : static_cast<double>(
-                CServiceBroker::GetWinSystem()->GetGfxContext().GetDisplayLatency());
-
   m_displayLatency = DVD_MSEC_TO_TIME(
-      m_latencyTweak +
-      displayLatency -
-      m_videoDelay -
+      CalcReleaseLead(m_queued.front()) - m_videoDelay -
       static_cast<double>(CServiceBroker::GetWinSystem()->GetFrameLatencyAdjustment()));
 
   // While the clock is paused, frameOnScreen does not advance, so adding the display
@@ -1400,10 +1412,49 @@ void CRenderManager::PrepareNextRender()
   }
 }
 
+double CRenderManager::CalcReleaseLead(int index)
+{
+  const int presentLatency = m_pRenderer->GetPresentLatency();
+  const double displayLatency =
+      presentLatency >= 0
+          ? presentLatency * 1000.0 / m_displayFps + m_pRenderer->GetPresentHold(index)
+          : static_cast<double>(
+                CServiceBroker::GetWinSystem()->GetGfxContext().GetDisplayLatency());
+
+  return m_latencyTweak + displayLatency;
+}
+
+std::optional<double> CRenderManager::GetReleaseLead()
+{
+  std::unique_lock lock(m_statelock);
+
+  if (m_renderState != STATE_CONFIGURED || !m_pRenderer || m_pRenderer->GetPresentLatency() < 0)
+    return UNKNOWN_RELEASE_LEAD_MS;
+
+  // no lead until the display mode of a pending refresh switch is applied. A start picture the
+  // kernel took and reported as a frame opens the switch's gate by itself; any other start
+  // switches after the pictures the clock releases
+  const CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  const bool switchPending =
+      m_bTriggerUpdateResolution && gfx.IsFullScreenVideo() && gfx.IsFullScreenRoot() &&
+      m_fps > 0.0f &&
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+          CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_OFF;
+  const bool gateOpen = switchPending && IsSwitchGateOpen();
+
+  std::unique_lock lock2(m_presentlock);
+  if ((switchPending && (m_startShowsAlone || gateOpen)) || m_switching || m_displayFpsStale)
+    return {};
+
+  return CalcReleaseLead(m_startSource);
+}
+
 void CRenderManager::DiscardBuffer()
 {
   std::unique_lock lock2(m_presentlock);
 
+  m_startSource = -1;
+  m_startShowsAlone = false;
   while(!m_queued.empty())
   {
     m_discard.push_back(m_queued.front());
