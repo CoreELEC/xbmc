@@ -1340,13 +1340,17 @@ void CRenderManager::PrepareNextRender()
   if (!m_showVideo && !m_forceNext)
     return;
 
-  // a phase shift can move the clock, so it goes before the clock of the release is taken
+  // a phase shift can move the clock, so it goes before the clock of the release is taken;
+  // a commit is taken first, so the delays set before it are applied before it is passed on
+  const bool commit = m_videoDelayCommit.exchange(false);
   const int videoDelay = m_videoDelay;
   if (videoDelay != m_appliedVideoDelay)
   {
     m_dvdClock.GetVsyncPhase().ShiftVsyncPhase(DVD_MSEC_TO_TIME(videoDelay - m_appliedVideoDelay));
     m_appliedVideoDelay = videoDelay;
   }
+  if (commit)
+    m_dvdClock.GetVsyncPhase().CommitVsyncShift();
 
   double vsyncAdjust = 0.0;
   const double frameOnScreen = m_dvdClock.GetClock(m_releaseClockEpoch, vsyncAdjust);
