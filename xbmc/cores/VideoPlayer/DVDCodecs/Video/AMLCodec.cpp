@@ -337,6 +337,18 @@ uint64_t PtsToDecoder(double pts)
   pts += PTS_US64_BASE;
   return pts >= 1.0 ? static_cast<uint64_t>(pts) : UINT64_0;
 }
+
+// the deinterlacer shows a field once the next frame is queued, so the release of a frame
+// after a field comes early by the gap between the two
+double PresentHold(uint64_t pts, uint64_t previousPts, bool previousDeinterlaced)
+{
+  // a pts counted up from 0 after a missed lookup has no gap to a real one
+  if (!previousDeinterlaced || previousPts < PTS_US64_BASE / 2 || pts < PTS_US64_BASE / 2 ||
+      pts <= previousPts)
+    return 0.0;
+
+  return static_cast<double>(pts - previousPts) * 1000 / DVD_TIME_BASE;
+}
 } // namespace
 
 #define EXTERNAL_PTS    (1)
@@ -2803,6 +2815,7 @@ void CAMLCodec::CloseAmlVideo()
     std::lock_guard<std::mutex> lock(m_amlVideoFileMutex);
     closing.swap(m_amlVideoFile);
     m_dequeuedFrames.clear();
+    m_lastQueued = {};
   }
   closing.reset();
 
@@ -2844,6 +2857,7 @@ void CAMLCodec::Reset()
     // codec_reset empties the amlvideo queue, so frames dequeued before it are not queued back
     std::lock_guard<std::mutex> lock(m_amlVideoFileMutex);
     m_dequeuedFrames.clear();
+    m_lastQueued = {};
   }
   m_dll->codec_set_video_delay_limited_ms(&am_private->vcodec, 1000);
 
@@ -3259,6 +3273,13 @@ int CAMLCodec::ReleaseFrame(const uint32_t index, bool drop)
 
     if (front.drop)
       vbuf.flags |= V4L2_BUF_FLAG_DONE;
+    else
+    {
+      // the deinterlacer takes no frame queued as done
+      const double hold = PresentHold(front.pts, m_lastQueued.pts, m_lastQueued.deinterlaced);
+      m_lastQueued = front;
+      m_lastQueued.hold = hold;
+    }
 
     CLog::Log(LOGDEBUG, LOGVIDEO, "CAMLCodec::ReleaseFrame idx:{:d}, drop:{:d}",
       front.index, static_cast<int>(front.drop));
@@ -3267,6 +3288,18 @@ int CAMLCodec::ReleaseFrame(const uint32_t index, bool drop)
       CLog::Log(LOGERROR, "CAMLCodec::ReleaseFrame - VIDIOC_QBUF failed: {}", strerror(errno));
   }
   return ret;
+}
+
+double CAMLCodec::GetPresentHold(uint32_t index)
+{
+  std::lock_guard<std::mutex> lock(m_amlVideoFileMutex);
+
+  auto frame = std::find_if(m_dequeuedFrames.begin(), m_dequeuedFrames.end(),
+                            [index](const DequeuedFrame& f) { return f.index == index; });
+  if (frame != m_dequeuedFrames.end())
+    return PresentHold(frame->pts, m_lastQueued.pts, m_lastQueued.deinterlaced);
+
+  return index == m_lastQueued.index ? m_lastQueued.hold : 0.0;
 }
 
 float CAMLCodec::GetBufferLevel(int new_chunk, int &data_len, int &free_len, int &size)
@@ -3318,8 +3351,12 @@ int CAMLCodec::DequeueBuffer()
 
     m_bufferIndex = vbuf.index;
 
+    // the deinterlacer passes fields through in a trick mode
+    const bool deinterlaced = (vbuf.field == V4L2_FIELD_TOP || vbuf.field == V4L2_FIELD_BOTTOM) &&
+                              (m_speed == DVD_PLAYSPEED_NORMAL || m_speed == DVD_PLAYSPEED_PAUSE);
+
     std::lock_guard<std::mutex> lock(m_amlVideoFileMutex);
-    m_dequeuedFrames.push_back({vbuf.index});
+    m_dequeuedFrames.push_back({vbuf.index, m_cur_pts, deinterlaced});
   }
   else if (ret != EAGAIN)
   {
