@@ -120,9 +120,10 @@ int CVsyncPhase::GetVsyncPhaseId()
   return m_generation;
 }
 
-double CVsyncPhase::GetPhasePeriod()
+int CVsyncPhase::GetVsyncPhaseId(double& period)
 {
   std::unique_lock lock(m_clock.m_critSection);
 
-  return m_state == State::NONE || m_clock.m_speedAdjust != 0 ? 0.0 : m_phasePeriod;
+  period = m_state == State::NONE || m_clock.m_speedAdjust != 0 ? 0.0 : m_phasePeriod;
+  return GetVsyncPhaseId();
 }
