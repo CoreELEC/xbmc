@@ -53,6 +53,7 @@ public:
   double GetSyncError();
   void SetSyncErrorCorrection(double correction);
   bool TakeHandedOverSyncError();
+  void SetSeekStart(bool seekStart);
 
   /*!
    * \brief Returns the resample ratio, or 0.0 if unknown/invalid
@@ -68,6 +69,7 @@ public:
   double GetClockSpeed() override;
   bool IsClockPaused() override;
   bool IsClockHeld() override;
+  bool TakeSeekStart() override;
 
   CAEStreamInfo::DataType GetPassthroughStreamType(AVCodecID codecId, int samplerate, int profile);
 
@@ -78,6 +80,7 @@ protected:
   double m_syncError;
   unsigned int m_syncErrorTime;
   bool m_syncErrorHandedOver{false};
+  std::atomic<bool> m_seekStart{false};
   double m_resampleRatio = 0.0; // invalid
   long m_drc = 0;
   CCriticalSection m_critSection;
