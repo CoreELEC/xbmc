@@ -4522,7 +4522,7 @@ float CVideoPlayer::GetCachePercentage() const
 void CVideoPlayer::SetAVDelay(float fValue)
 {
   m_processInfo->GetVideoSettingsLocked().SetAudioDelay(fValue);
-  m_renderManager.SetDelay(static_cast<int>(fValue * 1000.0f));
+  m_renderManager.SetDelay(static_cast<int>(std::lround(fValue * 1000.0f)));
 }
 
 float CVideoPlayer::GetAVDelay()
@@ -6620,7 +6620,7 @@ void CVideoPlayer::SetVideoSettings(CVideoSettings& settings)
 
   m_processInfo->SetVideoSettings(vs);
   m_renderManager.SetVideoSettings(vs);
-  m_renderManager.SetDelay(static_cast<int>(vs.m_AudioDelay * 1000.0f));
+  m_renderManager.SetDelay(static_cast<int>(std::lround(vs.m_AudioDelay * 1000.0f)));
   m_VideoPlayerVideo->EnableSubtitle(vs.m_SubtitleOn);
   m_VideoPlayerVideo->SetSubtitleDelay(static_cast<int>(-vs.m_SubtitleDelay * DVD_TIME_BASE));
 }
