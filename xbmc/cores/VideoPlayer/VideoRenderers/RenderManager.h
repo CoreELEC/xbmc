@@ -103,6 +103,8 @@ public:
 
   int GetSkippedFrames()  { return m_QueueSkip; }
   void DisplayReset() { m_displayReset = true; }
+  //! Any thread: a display mode was applied, so the next FrameMove reads its refresh rate again
+  void OnResetDisplay() { m_displayFpsStale = true; }
 
   bool Configure(const VideoPicture& picture, float fps, unsigned int orientation, int buffers = 0);
   bool AddVideoPicture(const VideoPicture& picture, volatile std::atomic_bool& bStop, EINTERLACEMETHOD deintMethod, bool wait);
@@ -169,6 +171,9 @@ protected:
   void ServiceVideoCaptures();
 
   void UpdateLatencyTweak();
+  //! Render thread: reads the refresh rate of the display mode when the mode changes or is applied
+  //! again
+  void UpdateDisplayFps();
   void CheckEnableClockSync();
 
   //! The vsync thread picks and presents; the render loop draws the frame it last presented
@@ -223,6 +228,12 @@ protected:
   std::atomic<double> m_latencyTweak{0.0};
   /// Display latency updated in PrepareNextRender in DVD clock units, includes m_latencyTweak
   std::atomic<double> m_displayLatency = 0.0;
+  //! Set by the render thread, read by any thread: the refresh rate of the display mode
+  std::atomic<double> m_displayFps{0.0};
+  //! Render thread: the display mode m_displayFps was read from
+  RESOLUTION m_displayFpsResolution{RES_INVALID};
+  //! Set by any thread at a mode apply, cleared by the render thread when it reads m_displayFps
+  std::atomic_bool m_displayFpsStale{true};
   std::atomic_int m_videoDelay = {};
 
   int m_QueueSize = 2;
