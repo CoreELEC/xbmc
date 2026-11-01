@@ -30,6 +30,8 @@ public:
   virtual bool IsClockPaused() { return false; }
   //! Whether the player holds its clock while the display is lost
   virtual bool IsClockHeld() { return false; }
+  //! Whether the clock starts after a seek, once per start
+  virtual bool TakeSeekStart() { return false; }
 };
 
 class CAESyncInfo
