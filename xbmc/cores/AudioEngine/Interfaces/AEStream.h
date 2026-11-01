@@ -33,9 +33,11 @@ public:
   //! Whether the clock starts after a seek, once per start
   virtual bool TakeSeekStart() { return false; }
   //! 0 without a clock sync phase, -1 while it is pending, else the id of the published phase.
+  //! `shift` is the sum in ms of the clock moves by phase shifts. The call marks them as followed.
   //! Clock moves by whole multiples of `period` in ms keep the display sync, 0 if none.
-  virtual int GetSyncPhaseId(double& period)
+  virtual int FollowSyncPhase(double& shift, double& period)
   {
+    shift = 0.0;
     period = 0.0;
     return 0;
   }
