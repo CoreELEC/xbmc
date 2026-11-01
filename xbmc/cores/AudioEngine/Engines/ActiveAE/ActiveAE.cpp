@@ -2755,9 +2755,10 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     else if (m_mode != MODE_RAW && stream->m_syncError.GetSoFar(startError))
     {
       // decoded audio is placed at its first measurement, before any of it is heard; a late start
-      // is skipped after a seek, which sets the clock past queued audio on purpose
+      // is skipped after a seek, which sets the clock past queued audio on purpose, and under a
+      // clock sync phase, which a clock move by part of its period would shift
       if (clockFollowsAudio && !stream->m_seekStart && startError < 0 &&
-          -startError <= MAX_LATE_START_MS)
+          -startError <= MAX_LATE_START_MS && stream->m_pClock->GetSyncPhasePeriod() == 0)
       {
         stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
         stream->m_syncError.Flush(1000ms);
