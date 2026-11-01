@@ -32,8 +32,13 @@ public:
   virtual bool IsClockHeld() { return false; }
   //! Whether the clock starts after a seek, once per start
   virtual bool TakeSeekStart() { return false; }
-  //! Clock moves by whole multiples of the period in ms keep the display sync, 0 if none
-  virtual double GetSyncPhasePeriod() { return 0.0; }
+  //! 0 without a clock sync phase, -1 while it is pending, else the id of the published phase.
+  //! Clock moves by whole multiples of `period` in ms keep the display sync, 0 if none.
+  virtual int GetSyncPhaseId(double& period)
+  {
+    period = 0.0;
+    return 0;
+  }
 };
 
 class CAESyncInfo
