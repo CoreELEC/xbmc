@@ -65,7 +65,7 @@ public:
   bool IsClockPaused() override;
   bool IsClockHeld() override;
   bool TakeSeekStart() override;
-  int GetSyncPhaseId(double& period) override;
+  int FollowSyncPhase(double& shift, double& period) override;
 
   CAEStreamInfo::DataType GetPassthroughStreamType(AVCodecID codecId, int samplerate, int profile);
 
