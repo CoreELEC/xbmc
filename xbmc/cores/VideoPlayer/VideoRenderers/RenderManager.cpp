@@ -73,6 +73,7 @@ void CRenderManager::CClockSync::Reset()
   m_errCount = 0;
   m_syncOffset = 0;
   m_enabled = false;
+  m_phasePeriod = 0;
 }
 
 CRenderManager::CRenderManager(CDVDClock &clock, IRenderMsg *player) :
@@ -149,6 +150,7 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
         // Clear stale vsync/late-frame state from the old framerate; CheckEnableClockSync() will recalibrate on the next FrameMove on the main thread.
         m_clockSync.Reset();
         m_dvdClock.SetVsyncAdjust(0);
+        m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
         m_lateframes = -1;
       }
       return true;
@@ -190,6 +192,7 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
     m_stateEvent.Reset();
     m_clockSync.Reset();
     m_dvdClock.SetVsyncAdjust(0);
+    m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
     m_pConfigPicture = std::make_unique<VideoPicture>();
     m_pConfigPicture->CopyRef(picture);
 
@@ -282,6 +285,7 @@ bool CRenderManager::Configure()
     m_renderDebug = false;
     m_clockSync.Reset();
     m_dvdClock.SetVsyncAdjust(0);
+    m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
     m_overlays.Reset();
     OVERLAY::MarkDirty();
     m_overlays.SetStereoMode(m_picture.stereoMode);
@@ -562,6 +566,8 @@ void CRenderManager::UnInit()
   DeleteRenderer();
 
   m_renderState = STATE_UNCONFIGURED;
+  m_clockSync.Reset();
+  m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
   m_picture.Reset();
   m_bRenderGUI = false;
   CServiceBroker::GetWinSystem()->GetGfxContext().SetHDRType(m_picture.hdrType);
@@ -1481,8 +1487,11 @@ bool CRenderManager::GetStats(int &lateframes, double &pts, int &queued, int &di
 
 void CRenderManager::CheckEnableClockSync()
 {
+  std::unique_lock lock(m_statelock);
+
   // refresh rate can be a multiple of video fps
   double diff = 1.0;
+  const double displayFps = m_displayFps;
 
   if (m_fps != 0)
   {
@@ -1494,7 +1503,7 @@ void CRenderManager::CheckEnableClockSync()
       fps *= clockspeed;
     }
 
-    diff = static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS()) / fps;
+    diff = displayFps / fps;
     if (diff < 1.0)
       diff = 1.0 / diff;
 
@@ -1504,10 +1513,17 @@ void CRenderManager::CheckEnableClockSync()
 
   if (diff < 0.0005)
   {
+    const double phasePeriod = DVD_TIME_BASE / displayFps;
+    // the clock keeps the phase period from a change to the next one or a reset
+    if (!m_clockSync.m_enabled || phasePeriod != m_clockSync.m_phasePeriod)
+      m_dvdClock.GetVsyncPhase().SetPhasePeriod(m_presenting ? phasePeriod : 0);
     m_clockSync.m_enabled = true;
+    m_clockSync.m_phasePeriod = phasePeriod;
   }
   else
   {
+    if (m_clockSync.m_enabled)
+      m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
     m_clockSync.m_enabled = false;
     m_dvdClock.SetVsyncAdjust(0);
   }
