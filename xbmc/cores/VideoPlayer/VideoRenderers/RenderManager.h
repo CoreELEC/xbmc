@@ -311,6 +311,7 @@ protected:
     double m_syncOffset;
     bool m_hasOffset;
     bool m_enabled;
+    double m_phasePeriod;
   };
   CClockSync m_clockSync;
 
