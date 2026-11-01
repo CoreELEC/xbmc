@@ -388,6 +388,11 @@ int CAudioSinkAE::FollowSyncPhase(double& shift, double& period)
   return id;
 }
 
+bool CAudioSinkAE::TakeSyncShiftCommit()
+{
+  return m_pClock && m_pClock->GetVsyncPhase().TakeVsyncShiftCommit();
+}
+
 bool CAudioSinkAE::TakeSeekStart()
 {
   return m_seekStart.exchange(false);
