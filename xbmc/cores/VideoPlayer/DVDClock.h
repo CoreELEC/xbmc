@@ -25,14 +25,16 @@ public:
 
   double GetClock(bool interpolated = true);
   double GetClock(double& absolute, bool interpolated = true);
+  //! The clock plus the vsync adjust, read together
+  double GetClockWithVsyncAdjust();
+  //! The clock, the epoch of its mapping and the vsync adjust, read together
+  double GetClock(int& epoch, double& vsyncAdjust);
 
   //! A `handedOver` error is never skipped as a minor update.
   double ErrorAdjust(double error, const char* log, bool handedOver = false);
   void Discontinuity(double clock, double absolute);
-  void Discontinuity(double clock = 0LL)
-  {
-    Discontinuity(clock, GetAbsoluteClock());
-  }
+  //! A new clock mapping, which drops the vsync phase read on the old one
+  void Discontinuity(double clock = 0LL);
 
   void Reset() { m_bReset = true; }
   void SetSpeed(int iSpeed);
@@ -53,7 +55,6 @@ public:
 
   bool GetClockInfo(int& MissedVblanks, double& ClockSpeed, double& RefreshRate) const;
   void SetVsyncAdjust(double adjustment);
-  double GetVsyncAdjust();
   CVsyncPhase& GetVsyncPhase() { return m_vsyncPhase; }
 
   void Pause(bool pause);
@@ -91,5 +92,6 @@ protected:
   CCriticalSection m_speedsection;
 
   friend class CVsyncPhase;
+  int m_clockEpoch{0};
   CVsyncPhase m_vsyncPhase{*this};
 };
