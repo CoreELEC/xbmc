@@ -95,7 +95,7 @@ void CVsyncPhase::ShiftVsyncPhase(double delay)
     return;
 
   // the video moves by whole periods, so what the audio has not followed stays within half of one
-  const double owed = m_shift;
+  const double owed = m_shift - m_shiftFollowed;
   const double shift =
       owed + delay - m_phasePeriod * std::floor((owed + delay) / m_phasePeriod + 0.5) - owed;
   if (shift != 0)
@@ -146,10 +146,12 @@ int CVsyncPhase::GetVsyncPhaseId()
   return m_generation;
 }
 
-int CVsyncPhase::GetVsyncPhaseId(double& period)
+int CVsyncPhase::FollowVsyncPhase(double& shift, double& period)
 {
   std::unique_lock lock(m_clock.m_critSection);
 
+  m_shiftFollowed = m_shift;
+  shift = m_shift;
   period = m_state == State::NONE || m_clock.m_speedAdjust != 0 ? 0.0 : m_phasePeriod;
   return GetVsyncPhaseId();
 }
