@@ -3350,6 +3350,8 @@ int CAMLCodec::DequeueBuffer()
   			static_cast<double>(m_cur_pts) /  DVD_TIME_BASE, vbuf.index);
 
     m_bufferIndex = vbuf.index;
+    // a kernel that does not report the field leaves V4L2_FIELD_ANY
+    m_progressive = vbuf.field == V4L2_FIELD_NONE;
 
     // the deinterlacer passes fields through in a trick mode
     const bool deinterlaced = (vbuf.field == V4L2_FIELD_TOP || vbuf.field == V4L2_FIELD_BOTTOM) &&
