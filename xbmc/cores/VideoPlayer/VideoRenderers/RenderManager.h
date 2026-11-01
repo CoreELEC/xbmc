@@ -25,6 +25,7 @@
 #include <list>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 #include "PlatformDefs.h"
 
@@ -149,6 +150,14 @@ public:
    */
   double GetDisplayLatency() const { return m_displayLatency; }
 
+  /**
+   * The time in ms from the release of the start picture to its scan-out, without the video
+   * delay; 100 until a renderer is configured or when it does not know its present latency,
+   * empty while a refresh switch is pending that can apply before the clock starts, or the
+   * display fps is stale after a display reset
+   */
+  std::optional<double> GetReleaseLead();
+
   void SetVideoSettings(const CVideoSettings& settings);
 
 protected:
@@ -171,9 +180,15 @@ protected:
   void ServiceVideoCaptures();
 
   void UpdateLatencyTweak();
+  //! The picture gate of a refresh switch: software decode, or the hardware decoder has started
+  //! its output or timed out since the trigger
+  bool IsSwitchGateOpen() const;
   //! Render thread: reads the refresh rate of the display mode when the mode changes or is applied
   //! again
   void UpdateDisplayFps();
+  //! Release lead in ms of the picture at `index` without the video delay and the per-frame
+  //! adjustment; needs m_pRenderer and m_presentlock
+  double CalcReleaseLead(int index);
   void CheckEnableClockSync();
 
   //! The vsync thread picks and presents; the render loop draws the frame it last presented
@@ -190,7 +205,7 @@ protected:
   mutable CCriticalSection m_statelock;
   CCriticalSection m_presentlock;
   CCriticalSection m_datalock;
-  bool m_bTriggerUpdateResolution = false;
+  std::atomic_bool m_bTriggerUpdateResolution{false};
   bool m_bRenderGUI = true;
   bool m_renderedDebugOverlay = false;
   bool m_renderDebug = false;
@@ -265,6 +280,11 @@ protected:
   bool m_forceNext = false;
   int m_presentsource = -1;
   int m_presentsourcePast = -1;
+  //! Under m_presentlock: the start picture a forced pick queued, -1 until a start queues one
+  int m_startSource{-1};
+  //! Under m_presentlock: the vsync presenter handed the start picture to the plane, the renderer
+  //! kept it and the decoder reported it as a progressive frame, which the kernel shows by itself
+  bool m_startShowsAlone{false};
   XbmcThreads::ConditionVariable m_presentevent;
   CEvent m_flushEvent;
   CEvent m_initEvent;
