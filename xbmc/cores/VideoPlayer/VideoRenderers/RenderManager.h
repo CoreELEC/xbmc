@@ -317,7 +317,8 @@ protected:
   bool m_displayReset = false;
 
   //! Held across every start and stop of the thread and the renderer deletes that follow;
-  //! never taken by the thread itself or while holding another render manager lock
+  //! never taken by the thread itself or while holding another render manager lock.
+  //! GetReleaseLead only tries it
   std::mutex m_presentThreadLock;
   std::unique_ptr<CPresentThread> m_presentThread;
   std::atomic_bool m_presenting{false};
