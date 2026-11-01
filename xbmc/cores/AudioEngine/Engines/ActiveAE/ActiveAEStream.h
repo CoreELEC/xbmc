@@ -274,6 +274,8 @@ protected:
   bool m_silentSinceSyncStart{false};
   // whether m_lastSyncError holds an error measured since adjusting started
   bool m_syncErrorBooked{false};
+  // whether the start of decoded audio follows a seek, until its first measurement
+  bool m_seekStart{false};
   // the sink reports counted when the start sync began
   unsigned int m_syncSinkReports{0};
 };

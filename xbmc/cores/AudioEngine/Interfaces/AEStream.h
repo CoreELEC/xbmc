@@ -28,6 +28,8 @@ public:
   virtual double GetClockSpeed() { return 1.0; }
   //! Whether the player's clock is paused, as at a pause or a display loss
   virtual bool IsClockPaused() { return false; }
+  //! Whether the clock starts after a seek, once per start
+  virtual bool TakeSeekStart() { return false; }
 };
 
 class CAESyncInfo

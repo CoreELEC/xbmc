@@ -1747,6 +1747,7 @@ void CActiveAE::SFlushStream(CActiveAEStream *stream)
   stream->m_paused = false;
   stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
   stream->m_lateStartHandedOver = false;
+  stream->m_seekStart = false;
   stream->m_syncError.Flush();
   stream->ResetFreeBuffers();
 
@@ -2732,18 +2733,66 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     stream->m_resampleIntegral = 0;
     stream->m_pauseBurstCarry = 0.0;
     stream->m_silentSinceSyncStart = true;
+    const bool seekStart{stream->m_pClock->TakeSeekStart()};
+    stream->m_seekStart = m_mode != MODE_RAW && (seekStart || stream->m_seekStart);
     stream->m_syncSinkReports = m_stats.GetSinkReports();
     CLog::Log(LOGDEBUG,"ActiveAE - start sync of audio stream");
   }
 
+  // Without resampling, the player moves its clock to the audio once the error exceeds its own
+  // limit, but not below it. Audio starting late is therefore left to the player, as skipping it
+  // would lose the start of the audio. Not in passthrough, which is muted while the error is
+  // measured anyway, so the error is adjusted here.
+  const bool clockFollowsAudio{!stream->m_resampleMode && m_mode != MODE_RAW};
+
+  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
+  {
+    double startError{0.0};
+    if (stream->m_lateStartHandedOver && !stream->m_drain)
+    {
+      // a start measures only after the player applied the error handed to it, which it does at
+      // its next packet before it reads again; one it did not read it drops at the mute
+      if (m_stats.IsSyncErrorApplied(stream))
+      {
+        stream->m_lateStartHandedOver = false;
+        CLog::Log(LOGDEBUG, LOGAUDIO, "ActiveAE::SyncStream - handed over error applied");
+      }
+      stream->m_syncError.Flush(100ms);
+    }
+    else if (m_mode != MODE_RAW && stream->m_syncError.GetSoFar(startError))
+    {
+      // decoded audio is placed at its first measurement, before any of it is heard; a late start
+      // is skipped after a seek, which sets the clock past queued audio on purpose
+      if (clockFollowsAudio && !stream->m_seekStart && startError < 0 &&
+          -startError <= MAX_LATE_START_MS)
+      {
+        stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
+        stream->m_syncError.Flush(1000ms);
+        // Reports the error to the player right away
+        stream->m_syncError.Correction(startError);
+        stream->m_resampleIntegral = 0;
+        stream->m_lateStartHandedOver = true;
+        CLog::Log(LOGDEBUG,
+                  "ActiveAE::SyncStream - start error of {:f}, left to the player's clock",
+                  startError);
+      }
+      else
+      {
+        stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
+        stream->m_lastSyncError = startError;
+        stream->m_syncErrorBooked = true;
+        CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - start error of {:f}, start adjusting",
+                  startError);
+      }
+      stream->m_seekStart = false;
+    }
+  }
+
   double error;
   double threshold = 100;
-  // The error measured at the start of a stream is adjusted whatever the clock speed is.
-  double startThreshold = threshold;
   if (stream->m_resampleMode)
   {
     threshold *= 2;
-    startThreshold = threshold;
     if (stream->m_pClock)
     {
       double clockspeed = stream->m_pClock->GetClockSpeed();
@@ -2772,17 +2821,6 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} dropped", error);
   }
 
-  // Without resampling, the player moves its clock to the audio once the error exceeds its own
-  // limit, but not below it. Audio starting late is therefore left to the player, as skipping it
-  // would lose the start of the audio. Not in passthrough, which is muted while the error is
-  // measured anyway, so the error is adjusted here.
-  const bool clockFollowsAudio{!stream->m_resampleMode && m_mode != MODE_RAW};
-  const auto keepAudible = [&](double syncError)
-  {
-    return fabs(syncError) <= startThreshold ||
-           (clockFollowsAudio && syncError < 0 && -syncError <= MAX_LATE_START_MS);
-  };
-
   if (newerror && fabs(error) > threshold && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC)
   {
     stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
@@ -2796,24 +2834,10 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   }
   else if (newerror && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
   {
-    if (clockFollowsAudio && error < 0 && -error <= MAX_LATE_START_MS)
-    {
-      stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
-      stream->m_syncError.Flush(1000ms);
-      // Reports the error to the player right away
-      stream->m_syncError.Correction(error);
-      stream->m_resampleIntegral = 0;
-      stream->m_lateStartHandedOver = true;
-      CLog::Log(LOGDEBUG,
-                "ActiveAE::SyncStream - average error of {:f}, left to the player's clock", error);
-    }
-    else
-    {
-      stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
-      stream->m_lastSyncError = error;
-      stream->m_syncErrorBooked = true;
-      CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error of {:f}, start adjusting", error);
-    }
+    stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
+    stream->m_lastSyncError = error;
+    stream->m_syncErrorBooked = true;
+    CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error of {:f}, start adjusting", error);
   }
   else if (newerror && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST &&
            !stream->m_syncErrorBooked)
@@ -2823,14 +2847,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error of {:f}, start adjusting", error);
   }
 
-  // While the error is averaged, samples that will not be skipped stay audible. Not in passthrough,
-  // where the correction that follows interrupts the bitstream the receiver just locked on to.
-  double errorSoFar{0.0};
-  const bool audible{m_mode != MODE_RAW && stream->m_syncError.GetSoFar(errorSoFar) &&
-                     keepAudible(errorSoFar)};
-  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE && audible)
-    stream->m_silentSinceSyncStart = false;
-  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE && !audible)
+  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
     MuteSamples(stream, stream->m_processingBuffers->m_outputSamples.front());
   else if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST &&
            stream->m_syncErrorBooked)
