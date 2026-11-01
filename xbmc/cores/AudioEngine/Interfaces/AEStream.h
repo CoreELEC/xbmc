@@ -30,6 +30,8 @@ public:
   virtual bool IsClockPaused() { return false; }
   //! Whether the clock starts after a seek, once per start
   virtual bool TakeSeekStart() { return false; }
+  //! Clock moves by whole multiples of the period in ms keep the display sync, 0 if none
+  virtual double GetSyncPhasePeriod() { return 0.0; }
 };
 
 class CAESyncInfo

@@ -370,6 +370,14 @@ bool CAudioSinkAE::IsClockPaused()
   return m_pClock && m_pClock->IsPaused();
 }
 
+double CAudioSinkAE::GetSyncPhasePeriod()
+{
+  if (!m_pClock)
+    return 0.0;
+
+  return m_pClock->GetVsyncPhase().GetPhasePeriod() / DVD_TIME_BASE * 1000;
+}
+
 bool CAudioSinkAE::TakeSeekStart()
 {
   return m_seekStart.exchange(false);
