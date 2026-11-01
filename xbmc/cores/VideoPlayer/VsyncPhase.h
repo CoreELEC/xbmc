@@ -38,8 +38,8 @@ public:
   //! 0 without a phase, -1 while pending or published at an older epoch, else an id that
   //! changes at a new epoch and after pending or none
   int GetVsyncPhaseId();
-  //! The phase period, 0 without a phase or while the speed is adjusted
-  double GetPhasePeriod();
+  //! As GetVsyncPhaseId(), with the phase period, 0 without a phase or while the speed is adjusted
+  int GetVsyncPhaseId(double& period);
 
 private:
   friend class CDVDClock;
