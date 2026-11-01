@@ -299,6 +299,7 @@ protected:
     int m_errCount;
     double m_syncOffset;
     bool m_enabled;
+    double m_phasePeriod;
   };
   CClockSync m_clockSync;
 
