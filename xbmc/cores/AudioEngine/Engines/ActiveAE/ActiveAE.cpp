@@ -89,25 +89,30 @@ void CEngineStats::Reset(unsigned int sampleRate, bool pcm)
   m_sinkDelay.SetDelay(0.0);
   m_sinkSampleRate = sampleRate;
   m_bufferedSamples = 0;
+  m_bufferedPauseMs = 0;
   m_suspended = false;
   m_pcmOutput = pcm;
   m_queuedOutput.clear();
   m_queuedDuration = 0.0;
 }
 
-void CEngineStats::UpdateSinkDelay(const AEDelayStatus& status, int samples)
+void CEngineStats::UpdateSinkDelay(const AEDelayStatus& status, int samples, int pauseMs)
 {
   std::unique_lock lock(m_lock);
   m_sinkDelay = status;
-  if (samples > m_bufferedSamples)
+  if (samples > m_bufferedSamples || pauseMs > m_bufferedPauseMs)
   {
     CLog::Log(LOGERROR, "CEngineStats::UpdateSinkDelay - inconsistency in buffer time");
   }
   else
+  {
     m_bufferedSamples -= samples;
+    m_bufferedPauseMs -= pauseMs;
+  }
 
   // Forget the output that has left the sink
-  const double queued = OutputTime(m_bufferedSamples) + m_sinkDelay.delay;
+  const double queued =
+      OutputTime(m_bufferedSamples) + m_bufferedPauseMs / 1000.0 + m_sinkDelay.delay;
   while (!m_queuedOutput.empty() && m_queuedDuration - m_queuedOutput.front().m_duration >= queued)
   {
     m_queuedDuration -= m_queuedOutput.front().m_duration;
@@ -117,13 +122,15 @@ void CEngineStats::UpdateSinkDelay(const AEDelayStatus& status, int samples)
 
 void CEngineStats::AddSamples(int samples,
                               const std::list<CActiveAEStream*>& streams,
-                              double mediaSpeed)
+                              double mediaSpeed,
+                              int pauseMs)
 {
   std::unique_lock lock(m_lock);
   m_bufferedSamples += samples;
-  if (samples > 0)
+  m_bufferedPauseMs += pauseMs;
+  if (samples > 0 || pauseMs > 0)
   {
-    const double duration = OutputTime(samples);
+    const double duration = OutputTime(samples) + pauseMs / 1000.0;
     m_queuedOutput.push_back({duration, mediaSpeed});
     m_queuedDuration += duration;
   }
@@ -142,13 +149,15 @@ void CEngineStats::GetDelay(AEDelayStatus& status)
     status.delay += static_cast<double>(m_bufferedSamples) / m_sinkSampleRate;
   else
     status.delay +=
-        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000;
+        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000 +
+        static_cast<double>(m_bufferedPauseMs) / 1000;
 }
 
 double CEngineStats::GetQueuedMediaSpeed()
 {
   std::unique_lock lock(m_lock);
-  double remaining = OutputTime(m_bufferedSamples) + m_sinkDelay.GetDelay();
+  double remaining =
+      OutputTime(m_bufferedSamples) + m_bufferedPauseMs / 1000.0 + m_sinkDelay.GetDelay();
   double counted = 0.0;
   double media = 0.0;
   for (auto it = m_queuedOutput.rbegin(); it != m_queuedOutput.rend() && remaining > 0.0; ++it)
@@ -269,7 +278,8 @@ void CEngineStats::GetDelay(AEDelayStatus& status, CActiveAEStream *stream)
     status.delay += static_cast<double>(m_bufferedSamples) / m_sinkSampleRate;
   else
     status.delay +=
-        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000;
+        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000 +
+        static_cast<double>(m_bufferedPauseMs) / 1000;
 
   for (auto &str : m_streamStats)
   {
@@ -293,7 +303,8 @@ void CEngineStats::GetSyncInfo(CAESyncInfo& info, CActiveAEStream *stream)
     status.delay += static_cast<double>(m_bufferedSamples) / m_sinkSampleRate;
   else
     status.delay +=
-        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000;
+        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000 +
+        static_cast<double>(m_bufferedPauseMs) / 1000;
 
   status.delay += static_cast<double>(m_sinkLatency);
 
@@ -350,7 +361,8 @@ float CEngineStats::GetWaterLevel()
     return static_cast<float>(m_bufferedSamples) / m_sinkSampleRate;
   else
     return static_cast<float>(static_cast<double>(m_bufferedSamples) *
-                              m_sinkFormat.m_streamInfo.GetDuration() / 1000.0);
+                                  m_sinkFormat.m_streamInfo.GetDuration() / 1000.0 +
+                              static_cast<double>(m_bufferedPauseMs) / 1000.0);
 }
 
 int CEngineStats::GetBufferedSamples()
@@ -2692,7 +2704,8 @@ bool CActiveAE::RunStages()
       // update stats
       if(out)
       {
-        int samples = (m_mode == MODE_TRANSCODE) ? 1 : out->pkt->nb_samples;
+        int samples =
+            (m_mode == MODE_TRANSCODE) ? (out->pkt->nb_samples > 0 ? 1 : 0) : out->pkt->nb_samples;
         m_stats.AddSamples(samples, m_streams, out->mediaSpeed);
         m_sinkBuffers->m_inputSamples.push_back(out);
         if (sinkStarved)
@@ -2716,7 +2729,10 @@ bool CActiveAE::RunStages()
             buffer = (*it)->m_processingBuffers->m_outputSamples.front();
             (*it)->m_processingBuffers->m_outputSamples.pop_front();
           }
-          m_stats.AddSamples(1, m_streams);
+          if (buffer->pkt->nb_samples > 0)
+            m_stats.AddSamples(1, m_streams);
+          else
+            m_stats.AddSamples(0, m_streams, 1.0, buffer->pkt->pause_burst_ms);
           m_sinkBuffers->m_inputSamples.push_back(buffer);
         }
       }
