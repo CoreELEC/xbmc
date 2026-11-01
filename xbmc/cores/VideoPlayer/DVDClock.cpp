@@ -80,16 +80,29 @@ double CDVDClock::GetClock(double& absolute, bool interpolated /*= true*/)
   return SystemToPlaying(current);
 }
 
+double CDVDClock::GetClockWithVsyncAdjust()
+{
+  std::unique_lock lock(m_critSection);
+
+  const double clock = GetClock();
+  return clock + m_vSyncAdjust;
+}
+
+double CDVDClock::GetClock(int& epoch, double& vsyncAdjust)
+{
+  std::unique_lock lock(m_critSection);
+
+  const double clock = GetClock();
+  epoch = m_clockEpoch;
+  vsyncAdjust = m_vSyncAdjust;
+  return clock;
+}
+
 void CDVDClock::SetVsyncAdjust(double adjustment)
 {
   std::unique_lock lock(m_critSection);
+  m_vsyncPhase.EndVsyncPhase();
   m_vSyncAdjust = adjustment;
-}
-
-double CDVDClock::GetVsyncAdjust()
-{
-  std::unique_lock lock(m_critSection);
-  return m_vSyncAdjust;
 }
 
 void CDVDClock::Pause(bool pause)
@@ -143,12 +156,18 @@ void CDVDClock::SetSpeed(int iSpeed)
   if (iSpeed == DVD_PLAYSPEED_PAUSE)
   {
     if (!m_pauseClock)
+    {
       m_pauseClock = m_videoRefClock->GetTime();
+      m_clockEpoch++;
+    }
     return;
   }
 
   int64_t current;
   int64_t newfreq = m_systemFrequency * DVD_PLAYSPEED_NORMAL / iSpeed;
+
+  if (m_pauseClock || newfreq != m_systemUsed)
+    m_clockEpoch++;
 
   current = m_videoRefClock->GetTime();
   if (m_pauseClock)
@@ -226,6 +245,15 @@ void CDVDClock::Discontinuity(double clock, double absolute)
   m_bReset = false;
   m_systemAdjust = 0;
   m_speedAdjust = 0;
+  m_clockEpoch++;
+}
+
+void CDVDClock::Discontinuity(double clock)
+{
+  std::unique_lock lock(m_critSection);
+
+  Discontinuity(clock, GetAbsoluteClock());
+  m_vsyncPhase.DropVsyncPhase();
 }
 
 void CDVDClock::SetMaxSpeedAdjust(double speed)
@@ -299,6 +327,8 @@ double CDVDClock::SystemToPlaying(int64_t system)
     m_speedAdjust = 0;
     m_vSyncAdjust = 0;
     m_bReset = false;
+    m_clockEpoch++;
+    m_vsyncPhase.DropVsyncPhase();
   }
 
   if (m_pauseClock)
