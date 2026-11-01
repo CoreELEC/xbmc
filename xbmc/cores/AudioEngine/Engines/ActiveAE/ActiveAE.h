@@ -361,6 +361,9 @@ protected:
   void MuteSamples(CActiveAEStream* stream, CSampleBuffer* buf);
   // makes `buf` a pause of about `ms`, returns the ms it holds
   double FillSyncPad(CActiveAEStream* stream, CSampleBuffer* buf, double ms);
+  // takes about `ms` from the front of `buf`, whole frames in passthrough and transcode, returns
+  // the ms taken
+  double SkipSyncSamples(CActiveAEStream* stream, CSampleBuffer* buf, double ms);
 
   void ResampleSounds();
   bool ResampleSound(CActiveAESound *sound);
