@@ -2270,6 +2270,19 @@ bool CActiveAE::RunStages()
       if ((*it)->m_processingBuffers->m_outputSamples.empty())
         continue;
 
+      // a start sync follows the clock sync phase also while it cannot measure, as its hold ends on
+      // the phase, and keeps only measurements taken under the phase read before them
+      if ((*it)->m_syncState == CAESyncInfo::SYNC_MUTE)
+      {
+        double period{0.0};
+        const int syncPhaseId = (*it)->m_pClock->GetSyncPhaseId(period);
+        if (syncPhaseId != (*it)->m_syncPhaseId)
+        {
+          (*it)->m_syncPhaseId = syncPhaseId;
+          (*it)->m_syncError.Flush(100ms);
+        }
+      }
+
       // a start sync measures only against a running clock, and the silence an idle sink writes
       // ahead of a start counts from its next buffer report
       if ((*it)->m_syncState != CAESyncInfo::SYNC_INSYNC &&
@@ -2346,16 +2359,17 @@ bool CActiveAE::RunStages()
 
         if (!(*it)->m_processingBuffers->m_outputSamples.empty())
         {
+          (*it)->m_started = true;
           CSampleBuffer *tmp = SyncStream(*it);
           m_stats.UpdateStream(*it);
           if (tmp)
           {
             if (!out)
               out = tmp;
+            else
+              tmp->Return();
             continue;
           }
-
-          (*it)->m_started = true;
 
           if (!out)
           {
@@ -2704,6 +2718,38 @@ void CActiveAE::MuteSamples(CActiveAEStream* stream, CSampleBuffer* buf)
   }
 }
 
+double CActiveAE::FillSyncPad(CActiveAEStream* stream, CSampleBuffer* buf, double ms)
+{
+  buf->pkt->nb_samples = 0;
+  buf->pkt->pause_burst_ms = 0;
+  if (m_mode == MODE_RAW)
+  {
+    const double frame = stream->m_format.m_streamInfo.GetDuration();
+    // a pause shorter than a frame only before anything was heard
+    if (stream->m_silentSinceSyncStart)
+      buf->pkt->pause_burst_ms = static_cast<int>(std::lround(std::min(ms, frame)));
+    else if (ms > frame / 2)
+      buf->pkt->pause_burst_ms = TakeFramePause(stream, frame);
+    return buf->pkt->pause_burst_ms;
+  }
+
+  const double frames = ms / 1000 * buf->pkt->config.sample_rate;
+  int framesToDelay = buf->pkt->max_nb_samples;
+  if (frames < framesToDelay)
+    framesToDelay = static_cast<int>(std::lround(frames));
+  if (m_mode == MODE_TRANSCODE)
+  {
+    if (framesToDelay > static_cast<int>(m_encoderFormat.m_frames / 2))
+      framesToDelay = m_encoderFormat.m_frames;
+    else
+      framesToDelay = 0;
+  }
+  buf->pkt->nb_samples = framesToDelay;
+  for (int i = 0; i < buf->pkt->planes; i++)
+    memset(buf->pkt->data[i], 0, buf->pkt->linesize);
+  return static_cast<double>(framesToDelay) * 1000 / buf->pkt->config.sample_rate;
+}
+
 CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
 {
   CSampleBuffer *ret = NULL;
@@ -2728,6 +2774,8 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     stream->m_silentSinceSyncStart = true;
     const bool seekStart{stream->m_pClock->TakeSeekStart()};
     stream->m_seekStart = m_mode != MODE_RAW && (seekStart || stream->m_seekStart);
+    double period{0.0};
+    stream->m_syncPhaseId = stream->m_pClock->GetSyncPhaseId(period);
     stream->m_syncSinkReports = m_stats.GetSinkReports();
     CLog::Log(LOGDEBUG,"ActiveAE - start sync of audio stream");
   }
@@ -2738,10 +2786,28 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   // measured anyway, so the error is adjusted here.
   const bool clockFollowsAudio{!stream->m_resampleMode && m_mode != MODE_RAW};
 
+  double heldPad{0.0};
   if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
   {
+    // the start sync measures against one published clock sync phase
+    double phasePeriod{0.0};
     double startError{0.0};
-    if (stream->m_lateStartHandedOver && !stream->m_drain)
+    const int syncPhaseId = stream->m_pClock->GetSyncPhaseId(phasePeriod);
+    if (syncPhaseId == -1 || syncPhaseId != stream->m_syncPhaseId)
+    {
+      // held audio with a time, not measured late, waits behind silence for the measurement after
+      // the hold; audio without a time can never be measured, so it is muted as late
+      double heldError{INFINITY};
+      if (!stream->m_drain && stream->m_processingBuffers->m_outputSamples.front()->timestamp)
+      {
+        stream->m_syncError.GetSoFar(heldError);
+        heldPad = std::max(heldError, 0.0);
+      }
+      stream->m_syncError.Flush(100ms);
+      CLog::Log(LOGDEBUG, LOGAUDIO, "ActiveAE::SyncStream - start sync held, phase id {:d}",
+                syncPhaseId);
+    }
+    else if (stream->m_lateStartHandedOver && !stream->m_drain)
     {
       // a start measures only after the player applied the error handed to it, which it does at
       // its next packet before it reads again; one it did not read it drops at the mute
@@ -2758,7 +2824,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
       // is skipped after a seek, which sets the clock past queued audio on purpose, and under a
       // clock sync phase, which a clock move by part of its period would shift
       if (clockFollowsAudio && !stream->m_seekStart && startError < 0 &&
-          -startError <= MAX_LATE_START_MS && stream->m_pClock->GetSyncPhasePeriod() == 0)
+          -startError <= MAX_LATE_START_MS && phasePeriod == 0)
       {
         stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
         stream->m_syncError.Flush(1000ms);
@@ -2842,7 +2908,18 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   }
 
   if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
+  {
+    if (heldPad > 0)
+    {
+      ret = m_silenceBuffers->GetFreeBuffer();
+      if (ret && FillSyncPad(stream, ret, heldPad) > 0)
+        return ret;
+      if (ret)
+        ret->Return();
+      ret = nullptr;
+    }
     MuteSamples(stream, stream->m_processingBuffers->m_outputSamples.front());
+  }
   else if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST &&
            stream->m_syncErrorBooked)
   {
@@ -2854,44 +2931,11 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
       ret = m_silenceBuffers->GetFreeBuffer();
       if (ret)
       {
-        ret->pkt->nb_samples = 0;
-        ret->pkt->pause_burst_ms = 0;
-        int framesToDelay =
-            static_cast<int>(std::lround(error / 1000 * ret->pkt->config.sample_rate));
-        if (framesToDelay > ret->pkt->max_nb_samples)
-          framesToDelay = ret->pkt->max_nb_samples;
-        if (m_mode == MODE_TRANSCODE)
-        {
-          if (framesToDelay > (int) (m_encoderFormat.m_frames / 2))
-            framesToDelay = m_encoderFormat.m_frames;
-          else
-            framesToDelay = 0;
-        }
-        ret->pkt->nb_samples = framesToDelay;
-        if (m_mode == MODE_RAW)
-        {
-          ret->pkt->nb_samples = 0;
-          const double frame = stream->m_format.m_streamInfo.GetDuration();
-          // a pause shorter than a frame only before anything was heard
-          if (stream->m_silentSinceSyncStart)
-            ret->pkt->pause_burst_ms = static_cast<int>(std::lround(std::min(error, frame)));
-          else if (error > frame / 2)
-            ret->pkt->pause_burst_ms = TakeFramePause(stream, frame);
-          stream->m_syncError.Correction(-ret->pkt->pause_burst_ms);
-          error = std::max(error - ret->pkt->pause_burst_ms, 0.0);
-        }
-        else
-        {
-          const double delayed =
-              static_cast<double>(framesToDelay) * 1000 / ret->pkt->config.sample_rate;
-          stream->m_syncError.Correction(-delayed);
-          error = std::max(error - delayed, 0.0);
-          for(int i=0; i<ret->pkt->planes; i++)
-          {
-            memset(ret->pkt->data[i], 0, ret->pkt->linesize);
-          }
-        }
-        CLog::Log(LOGDEBUG, LOGAUDIO, "ActiveAE::SyncStream - delay frames:{:d} error {:.0f}ms", framesToDelay, error);
+        const double delayed = FillSyncPad(stream, ret, error);
+        stream->m_syncError.Correction(-delayed);
+        error = std::max(error - delayed, 0.0);
+        CLog::Log(LOGDEBUG, LOGAUDIO, "ActiveAE::SyncStream - delay {:.3f}ms error {:.0f}ms",
+                  delayed, error);
 
         if ((ret->pkt->nb_samples == 0) && (ret->pkt->pause_burst_ms == 0))
         {
