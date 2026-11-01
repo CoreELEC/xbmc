@@ -9,7 +9,9 @@
 
 class CDVDClock;
 
-// The clock sync phase of the vsync presenter. Every method runs under the clock's lock.
+// The clock sync phase s (vsync adjust -s) of the vsync presenter. It is none after
+// CDVDClock::SetVsyncAdjust(), pending a reading, or published at the clock epoch it was read at.
+// The epoch changes with the clock mapping. Every method runs under the clock's lock.
 class CVsyncPhase
 {
 public:
@@ -20,10 +22,47 @@ public:
   //! The display vsync period the clock sync holds the clock to, 0 when off or without the
   //! vsync presenter
   void SetPhasePeriod(double period);
-  //! The phase period, 0 while the speed is adjusted
+  //! Ends the phase and waits for a phase reading; a vsync adjust set without a phase is cleared
+  void SetVsyncPhasePending();
+  //! Ends a pending or published phase, which moves into the clock, so the clock with the
+  //! vsync adjust stays; a vsync adjust set without a phase stays
+  void EndVsyncPhase();
+  //! Takes `step`, a phase reading with the clock of `epoch`: the clock with the vsync adjust, plus
+  //! the display latency, minus the pts of the picture on screen, DVD_NOPTS_VALUE for none.
+  //! Returns the phase that holds: a running mean of the readings since the last restart,
+  //! the newest weighted at least as one of the 31 in the render manager's clock sync average.
+  //! A phase not read at the current epoch ends when no reading can come, so not while a vsync
+  //! has a `picture` to read; an ended one starts again from a reading only with `restart`. At a
+  //! whole phase period off, the clock and the phase move by it together.
+  double ApplyVsyncPhaseReading(double step, int epoch, bool restart, bool picture);
+  //! 0 without a phase, -1 while pending or published at an older epoch, else an id that
+  //! changes at a new epoch and after pending or none
+  int GetVsyncPhaseId();
+  //! The phase period, 0 without a phase or while the speed is adjusted
   double GetPhasePeriod();
 
 private:
+  friend class CDVDClock;
+
+  enum class State
+  {
+    NONE,
+    PENDING,
+    PUBLISHED,
+  };
+
+  // a new clock mapping: the phase read on the old one is dropped and waits for a reading
+  void DropVsyncPhase();
+  // moves `phase` of the phase into the clock, so the clock with the vsync adjust stays
+  void FoldPhase(double phase);
+
+  // the readings in one average of the render manager's clock sync
+  static constexpr int PHASE_READINGS = 31;
+
   CDVDClock& m_clock;
   double m_phasePeriod{0.0};
+  State m_state{State::NONE};
+  int m_epoch{0};
+  int m_generation{0};
+  int m_readings{0};
 };
