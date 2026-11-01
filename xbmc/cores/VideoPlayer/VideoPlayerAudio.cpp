@@ -330,7 +330,8 @@ void CVideoPlayerAudio::Process()
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_RESYNC))
     { //player asked us to set internal clock
-      double pts = std::static_pointer_cast<CDVDMsgDouble>(pMsg)->m_value;
+      const SResyncMsg resync{std::static_pointer_cast<CDVDMsgType<SResyncMsg>>(pMsg)->m_value};
+      double pts = resync.clock;
       CLog::Log(LOGDEBUG, LOGAUDIO, "CVideoPlayerAudio - CDVDMsg::GENERAL_RESYNC({:.3f} level: {:d} cache:{:.3f}",
                 pts / DVD_TIME_BASE, m_messageQueue.GetLevel(), m_audioSink.GetDelay() / DVD_TIME_BASE);
 
@@ -346,6 +347,7 @@ void CVideoPlayerAudio::Process()
       // a stream that has stamped no frame yet starts where the player places it
       if (m_audioClock == DVD_NOPTS_VALUE)
         m_audioClock = pts + delay;
+      m_audioSink.SetSeekStart(resync.seekStart);
       if (m_speed != DVD_PLAYSPEED_PAUSE)
         m_audioSink.Resume();
       m_syncState = IDVDStreamPlayer::SYNC_INSYNC;
