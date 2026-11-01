@@ -383,6 +383,7 @@ bool CRenderManager::IsPresenting()
 void CRenderManager::FrameMove()
 {
   bool firstFrame = false;
+  UpdateDisplayFps();
   UpdateResolution();
 
   {
@@ -1022,6 +1023,17 @@ void CRenderManager::UpdateLatencyTweak()
     m_latencyTweak.load(), refresh, mode.iScreenHeight, isHDRUsed);
 }
 
+void CRenderManager::UpdateDisplayFps()
+{
+  const RESOLUTION res = CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution();
+  if (res == m_displayFpsResolution && !m_displayFpsStale)
+    return;
+
+  m_displayFpsResolution = res;
+  m_displayFps = static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS());
+  m_displayFpsStale = false;
+}
+
 void CRenderManager::UpdateResolution()
 {
   if (m_bTriggerUpdateResolution)
@@ -1062,6 +1074,7 @@ void CRenderManager::UpdateResolution()
           RESOLUTION res = CResolutionUtils::ChooseBestResolution(
               m_fps, m_picture.iWidth, m_picture.iHeight, !m_picture.stereoMode.empty());
           CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(res, false);
+          UpdateDisplayFps();
           UpdateLatencyTweak();
           if (m_pRenderer)
             m_pRenderer->Update();
@@ -1318,9 +1331,16 @@ void CRenderManager::PrepareNextRender()
       1.0 / static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS()) *
       DVD_TIME_BASE;
 
+  const int presentLatency = m_pRenderer->GetPresentLatency();
+  const double displayLatency =
+      presentLatency >= 0
+          ? presentLatency * 1000.0 / m_displayFps + m_pRenderer->GetPresentHold(m_queued.front())
+          : static_cast<double>(
+                CServiceBroker::GetWinSystem()->GetGfxContext().GetDisplayLatency());
+
   m_displayLatency = DVD_MSEC_TO_TIME(
       m_latencyTweak +
-      static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetDisplayLatency()) -
+      displayLatency -
       m_videoDelay -
       static_cast<double>(CServiceBroker::GetWinSystem()->GetFrameLatencyAdjustment()));
 
