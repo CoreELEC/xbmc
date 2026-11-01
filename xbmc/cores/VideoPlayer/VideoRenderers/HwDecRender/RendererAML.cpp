@@ -379,6 +379,12 @@ double CRendererAML::GetPresentHold(int index) const
   return codec ? codec->GetPresentHold(amli->m_bufferIndex) : 0.0;
 }
 
+bool CRendererAML::IsProgressiveFrame(int index) const
+{
+  CAMLVideoBuffer* amli = dynamic_cast<CAMLVideoBuffer*>(m_buffers[index].videoBuffer);
+  return amli && amli->m_progressive;
+}
+
 bool CRendererAML::PresentFrame(int index)
 {
   // the first frame of a new decoder is queued as a drop on live stream and never shows
@@ -397,5 +403,5 @@ bool CRendererAML::PresentFrame(int index)
 
   std::lock_guard<std::mutex> lock(m_pendingGeometryLock);
   m_pendingGeometry.swap(codec);
-  return true;
+  return !drop;
 }
