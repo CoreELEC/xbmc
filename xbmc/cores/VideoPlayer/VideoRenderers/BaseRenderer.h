@@ -103,6 +103,9 @@ public:
   //! Milliseconds a stage after the release (a deinterlacer) holds the frame before the one at
   //! `index` until that one is released, known for the next frame to queue and the last queued
   virtual double GetPresentHold(int index) const { return 0.0; }
+  //! True if the decoder reported the frame at `index` as a progressive frame, false for a field
+  //! or a frame with no field reported
+  virtual bool IsProgressiveFrame(int index) const { return false; }
   // Render info, can be called before configure
   virtual CRenderInfo GetRenderInfo() { return CRenderInfo(); }
   virtual void Update() = 0;

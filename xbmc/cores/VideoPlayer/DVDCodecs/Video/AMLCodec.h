@@ -89,6 +89,7 @@ public:
   void          SetVideoRate(int videoRate);
   uint64_t      GetOMXPts() const { return m_cur_pts; }
   uint32_t      GetBufferIndex() const { return m_bufferIndex; };
+  bool          IsProgressive() const { return m_progressive; }
   float         GetBufferLevel(int new_chunk, int &data_len, int &free_len, int &size);
   static float  OMXPtsToSeconds(int omxpts);
   static int    OMXDurationToNs(int duration);
@@ -168,6 +169,7 @@ private:
   uint64_t         m_cur_pts;
   uint64_t         m_last_pts;
   uint32_t         m_bufferIndex;
+  bool             m_progressive{false};
 
   CRect            m_dst_rect;
   CRect            m_display_rect;
