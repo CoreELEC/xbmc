@@ -4594,6 +4594,11 @@ void CVideoPlayer::SetAVDelay(float fValue)
   m_renderManager.SetDelay(static_cast<int>(std::lround(fValue * 1000.0f)));
 }
 
+void CVideoPlayer::CommitAVDelay()
+{
+  m_renderManager.CommitDelay();
+}
+
 float CVideoPlayer::GetAVDelay()
 {
   return static_cast<float>(m_renderManager.GetDelay()) / 1000.0f;
@@ -6721,6 +6726,7 @@ void CVideoPlayer::SetVideoSettings(CVideoSettings& settings)
   m_processInfo->SetVideoSettings(vs);
   m_renderManager.SetVideoSettings(vs);
   m_renderManager.SetDelay(static_cast<int>(std::lround(vs.m_AudioDelay * 1000.0f)));
+  m_renderManager.CommitDelay();
   m_VideoPlayerVideo->EnableSubtitle(vs.m_SubtitleOn);
   m_VideoPlayerVideo->SetSubtitleDelay(static_cast<int>(-vs.m_SubtitleDelay * DVD_TIME_BASE));
 }
