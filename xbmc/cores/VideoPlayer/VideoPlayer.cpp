@@ -6674,6 +6674,7 @@ void CVideoPlayer::OnLostDisplay()
 
 void CVideoPlayer::OnResetDisplay()
 {
+  m_renderManager.OnResetDisplay();
   if (!m_displayLost)
     return;
 
