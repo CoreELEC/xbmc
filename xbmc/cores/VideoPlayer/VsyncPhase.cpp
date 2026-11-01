@@ -76,15 +76,7 @@ double CVsyncPhase::ApplyVsyncPhaseReading(double step, int epoch, bool restart,
   // the lattice branch nearest to the phase held, averaged so off-lattice pictures barely move it
   vsyncPhase += (step - m_phasePeriod * std::floor(step / m_phasePeriod + 0.5)) / m_readings;
 
-  m_clock.m_vSyncAdjust = -vsyncPhase;
-  if (std::abs(vsyncPhase) >= m_phasePeriod)
-  {
-    const double wrap = vsyncPhase > 0 ? m_phasePeriod : -m_phasePeriod;
-    FoldPhase(wrap);
-    CLog::Log(LOGDEBUG,
-              "CVsyncPhase::ApplyVsyncPhaseReading - phase wrap, disc:{:.3f} wrap:{:.3f}",
-              m_clock.m_iDisc / DVD_TIME_BASE, wrap / DVD_TIME_BASE);
-  }
+  SetVsyncPhase(vsyncPhase);
 
   // readers measure against one id, so a phase they have not seen gets a new one
   if (m_state != State::PUBLISHED || m_epoch != m_clock.m_clockEpoch)
@@ -92,6 +84,40 @@ double CVsyncPhase::ApplyVsyncPhaseReading(double step, int epoch, bool restart,
   m_state = State::PUBLISHED;
   m_epoch = m_clock.m_clockEpoch;
   return -m_clock.m_vSyncAdjust;
+}
+
+void CVsyncPhase::ShiftVsyncPhase(double delay)
+{
+  std::unique_lock lock(m_clock.m_critSection);
+
+  if (m_state != State::PUBLISHED || m_phasePeriod <= 0 || m_clock.m_speedAdjust != 0 ||
+      m_clock.m_systemUsed != m_clock.m_systemFrequency)
+    return;
+
+  // the video moves by whole periods, so what the audio has not followed stays within half of one
+  const double owed = m_shift;
+  const double shift =
+      owed + delay - m_phasePeriod * std::floor((owed + delay) / m_phasePeriod + 0.5) - owed;
+  if (shift != 0)
+  {
+    m_shift += shift;
+    m_generation++;
+    SetVsyncPhase(-m_clock.m_vSyncAdjust - shift);
+  }
+  CLog::Log(LOGDEBUG, "CVsyncPhase::ShiftVsyncPhase - delay:{:.3f} video:{:.3f} shift:{:.3f}",
+            delay / DVD_TIME_BASE, (delay - shift) / DVD_TIME_BASE, shift / DVD_TIME_BASE);
+}
+
+void CVsyncPhase::SetVsyncPhase(double vsyncPhase)
+{
+  m_clock.m_vSyncAdjust = -vsyncPhase;
+  if (std::abs(vsyncPhase) >= m_phasePeriod)
+  {
+    const double wrap = vsyncPhase > 0 ? m_phasePeriod : -m_phasePeriod;
+    FoldPhase(wrap);
+    CLog::Log(LOGDEBUG, "CVsyncPhase::SetVsyncPhase - phase wrap, disc:{:.3f} wrap:{:.3f}",
+              m_clock.m_iDisc / DVD_TIME_BASE, wrap / DVD_TIME_BASE);
+  }
 }
 
 void CVsyncPhase::DropVsyncPhase()
