@@ -42,8 +42,9 @@ public:
   //! 0 without a phase, -1 while pending or published at an older epoch, else an id that
   //! changes at a new epoch, after pending or none, and at a phase shift
   int GetVsyncPhaseId();
-  //! As GetVsyncPhaseId(), with the phase period, 0 without a phase or while the speed is adjusted
-  int GetVsyncPhaseId(double& period);
+  //! As GetVsyncPhaseId(), with `shift` the sum of all phase shifts, marked as followed,
+  //! and the phase period, 0 without a phase or while the speed is adjusted
+  int FollowVsyncPhase(double& shift, double& period);
 
 private:
   friend class CDVDClock;
@@ -70,6 +71,7 @@ private:
   int m_epoch{0};
   int m_generation{0};
   int m_readings{0};
-  // the sum of all phase shifts
+  // the sum of all phase shifts, and its value when the audio last followed it
   double m_shift{0.0};
+  double m_shiftFollowed{0.0};
 };
