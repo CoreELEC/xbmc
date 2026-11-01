@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "VsyncPhase.h"
 #include "threads/CriticalSection.h"
 
 #include <memory>
@@ -25,7 +26,8 @@ public:
   double GetClock(bool interpolated = true);
   double GetClock(double& absolute, bool interpolated = true);
 
-  double ErrorAdjust(double error, const char* log);
+  //! A `handedOver` error is never skipped as a minor update.
+  double ErrorAdjust(double error, const char* log, bool handedOver = false);
   void Discontinuity(double clock, double absolute);
   void Discontinuity(double clock = 0LL)
   {
@@ -52,6 +54,7 @@ public:
   bool GetClockInfo(int& MissedVblanks, double& ClockSpeed, double& RefreshRate) const;
   void SetVsyncAdjust(double adjustment);
   double GetVsyncAdjust();
+  CVsyncPhase& GetVsyncPhase() { return m_vsyncPhase; }
 
   void Pause(bool pause);
   bool IsPaused() const;
@@ -86,4 +89,7 @@ protected:
 
   double m_maxspeedadjust;
   CCriticalSection m_speedsection;
+
+  friend class CVsyncPhase;
+  CVsyncPhase m_vsyncPhase{*this};
 };
