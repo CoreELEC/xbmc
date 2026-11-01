@@ -375,13 +375,15 @@ bool CAudioSinkAE::IsClockHeld()
   return m_pClock && m_pClock->IsHeld();
 }
 
-int CAudioSinkAE::GetSyncPhaseId(double& period)
+int CAudioSinkAE::FollowSyncPhase(double& shift, double& period)
 {
+  shift = 0.0;
   period = 0.0;
   if (!m_pClock)
     return 0;
 
-  const int id = m_pClock->GetVsyncPhase().GetVsyncPhaseId(period);
+  const int id = m_pClock->GetVsyncPhase().FollowVsyncPhase(shift, period);
+  shift = shift / DVD_TIME_BASE * 1000;
   period = period / DVD_TIME_BASE * 1000;
   return id;
 }
