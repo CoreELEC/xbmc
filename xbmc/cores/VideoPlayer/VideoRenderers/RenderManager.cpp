@@ -1446,7 +1446,7 @@ void CRenderManager::PrepareNextRender()
 
     m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
   }
-  else if (!combined && allowEarly && renderPts > (nextFramePts - frametime))
+  else if (!combined && allowEarly && !m_presenting && renderPts > (nextFramePts - frametime))
   {
     m_lateframes = 0;
     m_presentstep = PRESENT_FLIP;
