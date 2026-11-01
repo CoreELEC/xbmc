@@ -22,6 +22,12 @@
 #include "windowing/WinSystem.h"
 #include "windowing/amlogic/WinSystemAmlogic.h"
 
+namespace
+{
+// queued in one vsync, picked at the next and live one later
+constexpr int PLANE_PRESENT_VSYNCS = 2;
+} // namespace
+
 CRendererAML::CRendererAML()
  : m_prevVPts(DVD_NOPTS_VALUE)
  , m_bConfigured(false)
@@ -351,6 +357,26 @@ bool CRendererAML::WaitVsync()
 void CRendererAML::WakeVsyncPresent()
 {
   CAMLCodec::RequestVsyncStep();
+}
+
+int CRendererAML::GetPresentLatency() const
+{
+  // only the vsync presenter releases frames at the vsync
+  return m_vsyncPresent ? PLANE_PRESENT_VSYNCS : -1;
+}
+
+double CRendererAML::GetPresentHold(int index) const
+{
+  if (!m_vsyncPresent || index < 0)
+    return 0.0;
+
+  CAMLVideoBuffer* amli = dynamic_cast<CAMLVideoBuffer*>(m_buffers[index].videoBuffer);
+  if (!amli)
+    return 0.0;
+
+  // a released frame has handed its codec on
+  const std::shared_ptr<CAMLCodec> codec = amli->m_amlCodec ? amli->m_amlCodec : m_prevCodec.lock();
+  return codec ? codec->GetPresentHold(amli->m_bufferIndex) : 0.0;
 }
 
 bool CRendererAML::PresentFrame(int index)
