@@ -189,6 +189,9 @@ protected:
   //! Release lead in ms of the picture at `index` without the video delay and the per-frame
   //! adjustment; needs m_pRenderer and m_presentlock
   double CalcReleaseLead(int index);
+  //! Display latency in DVD time the release of the picture at `index` picks with; needs
+  //! m_pRenderer and m_presentlock
+  double CalcDisplayLatency(int index);
   void CheckEnableClockSync();
 
   //! The vsync thread picks and presents; the render loop draws the frame it last presented
@@ -318,4 +321,11 @@ protected:
   //! Vsync thread, under m_presentlock: the frame on the video plane when a GUI flip made now
   //! latches
   int m_planeSource{-1};
+  //! Under m_presentlock: a discarded frame left on the plane until a new one replaces it
+  int m_offTimelineSource{-1};
+  //! Under m_presentlock: the clock with the vsync adjust and its epoch of the last release
+  //! decision, and whether the current vsync step made one
+  double m_releaseClock{0.0};
+  int m_releaseClockEpoch{0};
+  bool m_releaseClockTaken{false};
 };
