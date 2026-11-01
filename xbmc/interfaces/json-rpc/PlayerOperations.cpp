@@ -462,6 +462,7 @@ JSONRPC_STATUS CPlayerOperations::SetAudioDelay(const CVariant& parameterObject,
           offset = -videoAudioDelayRange;
 
         appPlayer->SetAVDelay(offset);
+        appPlayer->CommitAVDelay();
       }
       else if (parameterObject["offset"].isString())
       {
@@ -480,6 +481,7 @@ JSONRPC_STATUS CPlayerOperations::SetAudioDelay(const CVariant& parameterObject,
             vs.m_AudioDelay = -videoAudioDelayRange;
           appPlayer->SetAVDelay(vs.m_AudioDelay);
         }
+        appPlayer->CommitAVDelay();
       }
       else
         return InvalidParams;
