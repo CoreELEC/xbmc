@@ -1391,7 +1391,9 @@ void CRenderManager::PrepareNextRender()
   }
   else
   {
-    m_dvdClock.SetVsyncAdjust(0);
+    // the vsync thread leaves the phase to CheckEnableClockSync, which can hold it pending
+    if (!m_presenting)
+      m_dvdClock.SetVsyncAdjust(0);
     // with no lock to the display, release at the nearest vsync
     if (!isPaused)
       renderPts += frametime / 2;
@@ -1499,6 +1501,15 @@ double CRenderManager::CalcDisplayLatency(int index)
       static_cast<double>(CServiceBroker::GetWinSystem()->GetFrameLatencyAdjustment()));
 }
 
+bool CRenderManager::IsRefreshSwitchPending() const
+{
+  const CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  return m_bTriggerUpdateResolution && gfx.IsFullScreenVideo() && gfx.IsFullScreenRoot() &&
+         m_fps > 0.0f &&
+         CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+             CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_OFF;
+}
+
 std::optional<double> CRenderManager::GetReleaseLead()
 {
   std::unique_lock lock(m_statelock);
@@ -1509,12 +1520,7 @@ std::optional<double> CRenderManager::GetReleaseLead()
   // no lead until the display mode of a pending refresh switch is applied. A start picture the
   // kernel took and reported as a frame opens the switch's gate by itself; any other start
   // switches after the pictures the clock releases
-  const CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
-  const bool switchPending =
-      m_bTriggerUpdateResolution && gfx.IsFullScreenVideo() && gfx.IsFullScreenRoot() &&
-      m_fps > 0.0f &&
-      CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-          CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_OFF;
+  const bool switchPending = IsRefreshSwitchPending();
   const bool gateOpen = switchPending && IsSwitchGateOpen();
 
   std::unique_lock lock2(m_presentlock);
@@ -1604,7 +1610,11 @@ void CRenderManager::CheckEnableClockSync()
     if (m_clockSync.m_enabled)
       m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
     m_clockSync.m_enabled = false;
-    m_dvdClock.SetVsyncAdjust(0);
+    // a start sync waits for the refresh rate that the pending switch sets
+    if (m_presenting && IsRefreshSwitchPending())
+      m_dvdClock.GetVsyncPhase().SetVsyncPhasePending();
+    else
+      m_dvdClock.SetVsyncAdjust(0);
   }
 
   m_playerPort->UpdateClockSync(m_clockSync.m_enabled);
