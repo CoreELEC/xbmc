@@ -99,6 +99,8 @@ void CEngineStats::UpdateSinkDelay(const AEDelayStatus& status, int samples, int
 {
   std::unique_lock lock(m_lock);
   m_sinkDelay = status;
+  if (samples > 0 || pauseMs > 0)
+    m_sinkReports++;
   if (samples > m_bufferedSamples || pauseMs > m_bufferedPauseMs)
   {
     CLog::Log(LOGERROR, "CEngineStats::UpdateSinkDelay - inconsistency in buffer time");
@@ -174,6 +176,11 @@ double CEngineStats::OutputTime(int samples) const
   if (m_pcmOutput)
     return static_cast<double>(samples) / m_sinkSampleRate;
   return static_cast<double>(samples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000;
+}
+
+unsigned int CEngineStats::GetSinkReports()
+{
+  return m_sinkReports;
 }
 
 void CEngineStats::AddStream(unsigned int streamid)
@@ -2371,9 +2378,11 @@ bool CActiveAE::RunStages()
       if ((*it)->m_processingBuffers->m_outputSamples.empty())
         continue;
 
-      // a start sync measures only against a running clock
+      // a start sync measures only against a running clock, and the silence an idle sink writes
+      // ahead of a start counts from its next buffer report
       if ((*it)->m_syncState != CAESyncInfo::SYNC_INSYNC && !(*it)->m_drain &&
-          (*it)->m_pClock->IsClockPaused())
+          ((*it)->m_pClock->IsClockPaused() ||
+           m_stats.GetSinkReports() == (*it)->m_syncSinkReports))
       {
         (*it)->m_syncError.Flush(100ms);
         continue;
@@ -2845,6 +2854,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     stream->m_lateStartHandedOver = false;
     stream->m_pauseBurstCarry = 0.0;
     stream->m_silentSinceSyncStart = true;
+    stream->m_syncSinkReports = m_stats.GetSinkReports();
     CLog::Log(LOGDEBUG,"ActiveAE - start sync of audio stream");
   }
 
