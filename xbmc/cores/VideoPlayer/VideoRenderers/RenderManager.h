@@ -192,6 +192,9 @@ protected:
   //! Display latency in DVD time the release of the picture at `index` picks with; needs
   //! m_pRenderer and m_presentlock
   double CalcDisplayLatency(int index);
+  //! Under m_statelock: the playing video has a refresh switch configured that
+  //! UpdateResolution has yet to apply
+  bool IsRefreshSwitchPending() const;
   void CheckEnableClockSync();
 
   //! The vsync thread picks and presents; the render loop draws the frame it last presented
