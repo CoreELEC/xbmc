@@ -203,6 +203,7 @@ public:
    *         sink, weighted by their duration
    */
   double GetQueuedMediaSpeed();
+  unsigned int GetSinkReports();
   void AddStream(unsigned int streamid);
   void RemoveStream(unsigned int streamid);
   void UpdateStream(CActiveAEStream *stream);
@@ -233,6 +234,7 @@ protected:
   int m_bufferedPauseMs{0};
   unsigned int m_sinkSampleRate;
   AEDelayStatus m_sinkDelay;
+  std::atomic<unsigned int> m_sinkReports{0};
   bool m_suspended;
   AEAudioFormat m_sinkFormat;
   bool m_pcmOutput;
