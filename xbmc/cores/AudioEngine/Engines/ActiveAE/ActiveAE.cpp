@@ -2339,7 +2339,7 @@ bool CActiveAE::RunStages()
         // The offset and delay are output time, which covers media at the speed it was produced at
         double pts =
             buf->timestamp -
-            (buf->pkt_start_offset * 1000 / buf->pkt->config.sample_rate) * buf->mediaSpeed;
+            (buf->pkt_start_offset * 1000.0 / buf->pkt->config.sample_rate) * buf->mediaSpeed;
         double delay = status.GetDelay() * 1000 * m_stats.GetQueuedMediaSpeed();
         double playingPts = pts - delay;
         double maxError = ((*it)->m_syncState == CAESyncInfo::SYNC_INSYNC) ? 1000 : 5000;
