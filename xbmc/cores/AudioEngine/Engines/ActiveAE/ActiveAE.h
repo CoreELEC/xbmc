@@ -370,7 +370,7 @@ protected:
   bool InitSink();
   bool SendYieldDevice(bool yield);
   void DrainSink();
-  void UnconfigureSink();
+  void UnconfigureSink(bool drain = true);
   void Dispose();
   void LoadSettings(AEAudioFormat *format = NULL);
   void ValidateOutputDevices(bool saveChanges);
@@ -384,6 +384,7 @@ protected:
   AEAudioFormat GetInputFormat(AEAudioFormat *desiredFmt = NULL);
   CActiveAEStream* CreateStream(MsgStreamNew *streamMsg);
   void DiscardStream(CActiveAEStream *stream);
+  void SetStreamTailEnd();
   void SFlushStream(CActiveAEStream *stream);
   void FlushEngine(bool discardOutput = false);
   void ClearDiscardedBuffers();
@@ -425,6 +426,7 @@ protected:
   XbmcThreads::EndTime<> m_fallbackRetry;
   bool m_extDrain;
   XbmcThreads::EndTime<> m_extDrainTimer;
+  XbmcThreads::EndTime<> m_streamTailEnd;
   std::chrono::milliseconds m_extKeepConfig;
   bool m_extDeferData;
   std::queue<time_t> m_extLastDeviceChange;

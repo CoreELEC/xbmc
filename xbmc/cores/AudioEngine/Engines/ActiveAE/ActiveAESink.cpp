@@ -274,7 +274,7 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
           if (m_stats)
             m_stats->SetSinkStarved(false);
           ReturnBuffers();
-          OpenSink();
+          OpenSink(!data || data->drain);
           opened = !m_extError;
 
           // the device is empty, the keep-alive fills it before any reader sees its delay
@@ -339,7 +339,7 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
 
         case CSinkControlProtocol::UNCONFIGURE:
           ReturnBuffers();
-          CloseSink();
+          CloseSink(*reinterpret_cast<bool*>(msg->data));
           m_state = S_TOP_UNCONFIGURED;
           msg->Reply(CSinkControlProtocol::ACC);
           return;
@@ -1022,7 +1022,7 @@ void CActiveAESink::GetDeviceFriendlyName(const std::string& device)
   }
 }
 
-void CActiveAESink::OpenSink()
+void CActiveAESink::OpenSink(bool drain)
 {
   bool passthrough = (m_requestedFormat.m_dataFormat == AE_FMT_RAW);
 
@@ -1045,7 +1045,7 @@ void CActiveAESink::OpenSink()
 
   CLog::LogF(LOGINFO, "initialize sink");
 
-  CloseSink();
+  CloseSink(drain);
   m_audioWritten = false;
 
   // get the display name of the device
