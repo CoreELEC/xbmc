@@ -16,6 +16,7 @@
 #include "guilib/IMsgTargetCallback.h"
 #include "rendering/RenderSystemTypes.h"
 #include "settings/lib/ISettingCallback.h"
+#include "threads/CriticalSection.h"
 
 #include <stdlib.h>
 
@@ -61,7 +62,7 @@ public:
   static std::string NormalizeStereoMode(const std::string &mode);
 
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
-  void OnStreamChange();
+  void OnStreamChange(bool canAsk = true);
   bool OnMessage(CGUIMessage &message) override;
   /*!
    * @brief Handle 3D specific cActions
@@ -99,4 +100,6 @@ private:
   // Stereoscopic parameters
   RenderStereoMode m_stereoModeSetByUser;
   RenderStereoMode m_lastStereoModeSetByUser;
+
+  CCriticalSection m_streamChangeSection;
 };

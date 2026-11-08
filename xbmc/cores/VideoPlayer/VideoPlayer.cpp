@@ -4973,6 +4973,8 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
       break;
     case StreamType::VIDEO:
       res = OpenVideoStream(hint, reset);
+      if (!res)
+        m_renderManager.VideoStreamClosed();
       // Set the m_bFullScreenVideo flag now, before streamsReady, so the
       // renderer's Configure() sees a valid viewport via GetViewWindow().
       // The WINDOW_FULLSCREEN_VIDEO skin activation is deferred to
@@ -5347,6 +5349,9 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
       bWaitForBuffers = false;
     player->CloseStream(bWaitForBuffers);
   }
+
+  if (current.type == StreamType::VIDEO)
+    m_renderManager.VideoStreamClosed();
 
   current.Clear();
   return true;

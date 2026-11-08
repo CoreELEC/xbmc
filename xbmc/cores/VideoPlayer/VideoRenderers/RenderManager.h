@@ -84,6 +84,7 @@ public:
   RESOLUTION GetResolution();
   void UpdateResolution();
   void TriggerUpdateResolution(float fps, int width, int height, std::string &stereomode);
+  void VideoStreamClosed();
   void SetViewMode(int iViewMode);
   void PreInit();
   void UnInit();
@@ -184,9 +185,10 @@ protected:
   //! Video-only tap: serve VIDEO capture requests from the just-presented frame.
   void ServiceVideoCaptures();
 
+  void SwitchResolution(bool atConfigure);
   void UpdateLatencyTweak();
-  //! The picture gate of a refresh switch: software decode, or the hardware decoder has started
-  //! its output or timed out since the trigger
+  //! Under m_statelock: the picture gate of a refresh switch: software decode, or the hardware
+  //! decoder has started its output or timed out since the trigger
   bool IsSwitchGateOpen() const;
   //! Render thread: reads the refresh rate of the display mode when the mode changes or is applied
   //! again
@@ -224,6 +226,9 @@ protected:
   CCriticalSection m_presentlock;
   CCriticalSection m_datalock;
   std::atomic_bool m_bTriggerUpdateResolution{false};
+  //! Under m_statelock: set by a trigger that carries the stream size (the hints at the open, or
+  //! a halved frame rate), cleared once the next picture reaches Configure or the stream closes
+  std::atomic_bool m_awaitConfigure{false};
   bool m_bRenderGUI = true;
   bool m_renderedDebugOverlay = false;
   bool m_renderDebug = false;
@@ -302,7 +307,6 @@ protected:
   unsigned int m_orientation = 0;
   int m_NumberBuffers = 0;
   int m_lateframes = -1;
-  int m_amdv_wait_delay = -1;
   double m_presentpts = 0.0;
   EPRESENTSTEP m_presentstep = PRESENT_IDLE;
   XbmcThreads::EndTime<> m_presentTimer;
@@ -346,6 +350,8 @@ protected:
   //! Set by the render loop around a display mode switch, under m_statelock; the vsync thread
   //! does not pick meanwhile
   bool m_switching{false};
+  //! Under m_statelock: when the last display mode switch ended
+  std::chrono::steady_clock::time_point m_switchEnd{};
   int m_guiPresentSource{-1};
   //! Vsync thread, under m_presentlock: the frame on the video plane when a GUI flip made now
   //! latches
