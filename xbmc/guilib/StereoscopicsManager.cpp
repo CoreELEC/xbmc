@@ -42,6 +42,7 @@
 #include "windowing/amlogic/WinSystemAmlogic.h"
 #include "windowing/WinSystem.h"
 
+#include <mutex>
 #include <stdlib.h>
 
 struct StereoModeMap
@@ -105,7 +106,8 @@ CStereoscopicsManager::~CStereoscopicsManager(void)
 
 void CStereoscopicsManager::Initialize()
 {
-  // turn off stereo mode on XBMC startup
+  // turn off stereo mode on XBMC startup, and the applied mode a profile load leaves behind
+  ApplyStereoMode(RenderStereoMode::OFF, false);
   SetStereoMode(RenderStereoMode::OFF);
 }
 
@@ -127,14 +129,14 @@ void CStereoscopicsManager::SetStereoModeByUser(const RenderStereoMode mode)
 
 void CStereoscopicsManager::SetStereoMode(const RenderStereoMode mode)
 {
-  RenderStereoMode currentMode = GetStereoMode();
   RenderStereoMode applyMode = mode;
 
   // resolve automatic mode before applying
   if (mode == RenderStereoMode::AUTO)
     applyMode = GetStereoModeOfPlayingVideo();
 
-  if (applyMode != currentMode && applyMode >= RenderStereoMode::OFF)
+  // SetInt also waits for another thread that is still applying the mode
+  if (applyMode >= RenderStereoMode::OFF)
   {
     if (CServiceBroker::GetRenderSystem()->SupportsStereo(applyMode))
       m_settings->SetInt(CSettings::SETTING_VIDEOSCREEN_STEREOSCOPICMODE,
@@ -572,10 +574,14 @@ bool CStereoscopicsManager::IsVideoStereoscopic() const
   return !mode.empty() && mode != "mono";
 }
 
-void CStereoscopicsManager::OnStreamChange()
+void CStereoscopicsManager::OnStreamChange(bool canAsk)
 {
+  // the render loop and the player's event thread decide one after the other
+  std::unique_lock lock(m_streamChangeSection);
+
   STEREOSCOPIC_PLAYBACK_MODE playbackMode = static_cast<STEREOSCOPIC_PLAYBACK_MODE>(m_settings->GetInt(CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE));
-  RenderStereoMode mode = GetStereoMode();
+  // the setting holds a new mode before its callback applies it
+  RenderStereoMode mode = CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode();
 
   // early return if playback mode should be ignored and we're in no stereoscopic mode right now
   if ((playbackMode == STEREOSCOPIC_PLAYBACK_MODE_IGNORE && mode == RenderStereoMode::OFF) ||
@@ -626,7 +632,10 @@ void CStereoscopicsManager::OnStreamChange()
   switch (playbackMode)
   {
   case STEREOSCOPIC_PLAYBACK_MODE_ASK: // Ask
+    if (canAsk)
     {
+      // the dialog needs the render loop
+      lock.unlock();
       CServiceBroker::GetAppMessenger()->SendMsg(TMSG_MEDIA_PAUSE);
 
       CGUIDialogSelect* pDlgSelect = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
