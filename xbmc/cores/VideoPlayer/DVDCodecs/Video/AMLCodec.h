@@ -134,6 +134,8 @@ public:
   //! step after `seen`. False while the vsync thread runs without a vsync to pace on (no poll
   //! device, missed vsyncs): the caller then waits for the vblank itself
   static bool   WaitPresentStep(uint64_t& seen, int fenceFd);
+  //! Whether Kodi last switched the video layer off
+  static bool   IsMainVideoHidden();
 
 private:
   void          ShowMainVideo(const bool show);

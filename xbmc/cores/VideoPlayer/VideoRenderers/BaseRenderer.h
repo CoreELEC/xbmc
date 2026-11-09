@@ -114,6 +114,8 @@ public:
   //! True if the decoder reported the frame at `index` as a progressive frame, false for a field
   //! or a frame with no field reported
   virtual bool IsProgressiveFrame(int index) const { return false; }
+  //! Places the video of a configured stream in the final output mode, before its first frame
+  virtual void PlaceConfiguredVideo() {}
   // Render info, can be called before configure
   virtual CRenderInfo GetRenderInfo() { return CRenderInfo(); }
   virtual void Update() = 0;
