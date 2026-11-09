@@ -449,7 +449,10 @@ void CRenderManager::FrameMove()
       // the video thread waits for m_stateEvent, so no frame of this stream is queued yet
       const CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
       if (gfx.IsFullScreenVideo() && gfx.IsFullScreenRoot())
-        SwitchResolution(true);
+      {
+        if (SwitchResolution(true))
+          m_pRenderer->PlaceConfiguredVideo();
+      }
       StartPresentThread();
       // the release lead a waiter reads depends on whether the vsync presenter runs
       m_stateEvent.Set();
@@ -1198,7 +1201,7 @@ bool CRenderManager::IsSwitchGateOpen() const
          std::chrono::system_clock::now() - m_videostarted > std::chrono::seconds(m_render_timeout);
 }
 
-void CRenderManager::SwitchResolution(bool atConfigure)
+bool CRenderManager::SwitchResolution(bool atConfigure)
 {
   // the output mode depends on the stereo mode, which the event thread may set too late
   if (atConfigure)
@@ -1216,6 +1219,7 @@ void CRenderManager::SwitchResolution(bool atConfigure)
   int height = 0;
   std::string stereoMode;
   StreamHdrType hdrType = StreamHdrType::HDR_TYPE_NONE;
+  bool deferred = false;
   bool apply = false;
   {
     // the switch takes the hints with the trigger it consumes; a trigger set from here on asks
@@ -1224,16 +1228,16 @@ void CRenderManager::SwitchResolution(bool atConfigure)
     std::unique_lock lock(m_statelock);
     // a switch for a new stream runs at its Configure
     if (m_awaitConfigure || (!atConfigure && m_renderState == STATE_CONFIGURING))
-      return;
+      return true;
     fps = m_fps;
     width = m_picture.iWidth;
     height = m_picture.iHeight;
     stereoMode = m_picture.stereoMode;
     hdrType = m_picture.hdrType;
-    const bool ask = !stereoMode.empty() && stereoMode != "mono" &&
-                     playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
-                     user_stereo_mode == RenderStereoMode::UNDEFINED;
-    apply = !ask && m_bTriggerUpdateResolution && adjust && fps > 0.0f;
+    deferred = !stereoMode.empty() && stereoMode != "mono" &&
+               playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
+               user_stereo_mode == RenderStereoMode::UNDEFINED;
+    apply = !deferred && m_bTriggerUpdateResolution && adjust && fps > 0.0f;
     m_bTriggerUpdateResolution = false;
     m_switching = apply;
   }
@@ -1255,6 +1259,7 @@ void CRenderManager::SwitchResolution(bool atConfigure)
       m_pRenderer->WakeVsyncPresent();
   }
   m_playerPort->VideoParamsChange();
+  return !deferred;
 }
 
 void CRenderManager::TriggerUpdateResolution(float fps, int width, int height, std::string &stereomode)

@@ -185,7 +185,8 @@ protected:
   //! Video-only tap: serve VIDEO capture requests from the just-presented frame.
   void ServiceVideoCaptures();
 
-  void SwitchResolution(bool atConfigure);
+  //! false when the switch waits for the user to pick a stereo mode
+  bool SwitchResolution(bool atConfigure);
   void UpdateLatencyTweak();
   //! Under m_statelock: the picture gate of a refresh switch: software decode, or the hardware
   //! decoder has started its output or timed out since the trigger
