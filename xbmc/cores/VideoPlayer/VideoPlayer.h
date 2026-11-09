@@ -451,6 +451,7 @@ protected:
   void OnStartup() override;
   void OnExit() override;
   void Process() override;
+  void StopThread(bool bWait = true) override;
   void VideoParamsChange() override;
   void GetDebugInfo(DEBUG_INFO_PLAYER& info) override;
   void UpdateClockSync(bool enabled) override;
@@ -807,6 +808,8 @@ protected:
   bool m_HasAudio;
 
   bool m_updateStreamDetails{false};
+
+  CEvent m_displayReset;
 
   double m_messageQueueTimeSize{0.0};
 };

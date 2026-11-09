@@ -893,6 +893,14 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
   return true;
 }
 
+void CVideoPlayer::StopThread(bool bWait)
+{
+  // the player loop's waits do not wake on the stop event
+  m_messenger.Abort();
+  m_displayReset.Set();
+  CThread::StopThread(bWait);
+}
+
 bool CVideoPlayer::CloseFile(bool reopen)
 {
   CLog::Log(LOGINFO, "CVideoPlayer::CloseFile()");
@@ -1829,7 +1837,7 @@ void CVideoPlayer::Process()
     if (IsPresentationSuspended(SuspendReason::DISPLAY_LOST))
     {
       emptySince.reset();
-      CThread::Sleep(50ms);
+      m_displayReset.Wait(50ms);
       continue;
     }
 
@@ -1972,7 +1980,7 @@ void CVideoPlayer::Process()
         }
         ProcessPacket(stream, packet);
       }
-      CThread::Sleep(10ms);
+      m_messenger.WaitForMessage(10ms);
       continue;
     }
 
@@ -2024,7 +2032,7 @@ void CVideoPlayer::Process()
       // when paused, demuxer could be be returning empty
       if (m_playSpeed == DVD_PLAYSPEED_PAUSE)
       {
-        CThread::Sleep(10ms);
+        m_messenger.WaitForMessage(10ms);
         continue;
       }
 
@@ -2056,14 +2064,14 @@ void CVideoPlayer::Process()
           m_State.menuType == MenuType::NATIVE &&
           ShouldWaitForSync(std::chrono::steady_clock::now()))
       {
-        CThread::Sleep(10ms);
+        m_messenger.WaitForMessage(10ms);
         continue;
       }
 
       // a start held for the release lead keeps its queues; the hold ends on its own events
       if (m_startHeldForLead)
       {
-        CThread::Sleep(10ms);
+        m_messenger.WaitForMessage(10ms);
         continue;
       }
 
@@ -2093,7 +2101,7 @@ void CVideoPlayer::Process()
       // input stream asked us to just retry
       if(next == CDVDInputStream::NEXTSTREAM_RETRY)
       {
-        CThread::Sleep(100ms);
+        m_messenger.WaitForMessage(100ms);
         continue;
       }
 
@@ -2116,7 +2124,7 @@ void CVideoPlayer::Process()
       if (m_VideoPlayerAudio->HasData() ||
           m_VideoPlayerVideo->HasData())
       {
-        CThread::Sleep(100ms);
+        m_messenger.WaitForMessage(100ms);
         continue;
       }
 
@@ -6958,6 +6966,7 @@ void CVideoPlayer::OnResetDisplay()
   }
   // Last: the player loop judges the hold as soon as it sees the display back
   ResumePresentation(SuspendReason::DISPLAY_LOST);
+  m_displayReset.Set();
   m_VideoPlayerAudio->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_DISPLAY_RESET), 1);
   m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_DISPLAY_RESET), 1);
 }
