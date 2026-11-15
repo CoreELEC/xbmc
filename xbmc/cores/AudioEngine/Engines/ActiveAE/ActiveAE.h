@@ -198,7 +198,10 @@ public:
   void PauseStream(CActiveAEStream* stream);
   bool TakeSyncPaused(CActiveAEStream* stream);
   void GetDelay(AEDelayStatus& status, CActiveAEStream *stream);
+  // also marks the reported sync error as read by the player
   void GetSyncInfo(CAESyncInfo& info, CActiveAEStream *stream);
+  // whether the player applied every handed over error it read and can read no other
+  bool IsSyncErrorApplied(CActiveAEStream* stream);
   float GetCacheTime(CActiveAEStream *stream);
   float GetCacheTotal();
   float GetMaxDelay() const;
@@ -229,7 +232,11 @@ protected:
     double m_bufferedTime;
     double m_resampleRatio;
     double m_syncError;
-    unsigned int m_errorTime;
+    unsigned int m_errorTime{0};
+    // the error time the player last read
+    unsigned int m_errorTimeTaken{0};
+    // the player's last read took a handed over error, which it applies before it reads again
+    bool m_handoverRead{false};
     CAESyncInfo::AESyncState m_syncState;
     bool m_syncErrorHandedOver{false};
     // paused by the player since the engine last restarted the stream's sync
