@@ -29,8 +29,6 @@ constexpr unsigned int TRUEHD_RAW_FRAMES_PER_PACKET = 24;
 
 class CRawPassthroughProcessInfo : public CProcessInfo
 {
-public:
-  bool WantsRawPassthrough() override { return true; }
 };
 
 std::vector<uint8_t> MakeTrueHDMajorSyncFrame(unsigned int frameSize, uint8_t fillByte)
