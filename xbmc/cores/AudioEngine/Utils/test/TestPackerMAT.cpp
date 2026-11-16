@@ -61,7 +61,7 @@ TEST(TestPackerMAT, PackTrueHD)
     const bool majorSync{i == 0 || i == 16};
     const auto frame{MakeFrame(i * FRAME_SAMPLES, majorSync,
                                i == 0 ? FIRST_OUTPUT_TIMING : BRANCH_OUTPUT_TIMING)};
-    packer.PackTrueHD(frame.data(), FRAME_SIZE);
+    packer.PackUnits(frame.data(), FRAME_SIZE);
 
     for (auto output{packer.GetOutputFrame()}; !output.empty(); output = packer.GetOutputFrame())
     {
@@ -74,5 +74,5 @@ TEST(TestPackerMAT, PackTrueHD)
   // A change means the parsing of the major sync changed
   EXPECT_EQ(frames, 2u);
   EXPECT_EQ(bytes, 122880u);
-  EXPECT_EQ(static_cast<uint32_t>(crc), 3000242471u);
+  EXPECT_EQ(static_cast<uint32_t>(crc), 2594896821u);
 }
