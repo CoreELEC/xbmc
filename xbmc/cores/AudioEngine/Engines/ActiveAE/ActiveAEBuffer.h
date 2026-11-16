@@ -13,6 +13,7 @@
 #include <cmath>
 #include <deque>
 #include <memory>
+#include <optional>
 
 extern "C" {
 #include <libavutil/avutil.h>
@@ -106,7 +107,8 @@ protected:
   uint8_t *m_planes[16];
   bool m_empty = true;
   bool m_drain = false;
-  double m_lastSamplePts = 0;
+  // the pts after the last input sample, unknown until a timed input
+  std::optional<double> m_lastSamplePts;
   bool m_remap = false;
   CSampleBuffer *m_procSample = nullptr;
   std::unique_ptr<IAEResample> m_resampler;
@@ -148,7 +150,8 @@ protected:
   bool m_drain;
   bool m_changeFilter;
   float m_tempo;
-  double m_lastSamplePts = 0;
+  // the pts after the last input sample, unknown until a timed input
+  std::optional<double> m_lastSamplePts;
   // Speed the last input was produced at
   double m_inputSpeed = 1.0;
   bool m_fillPackets;
