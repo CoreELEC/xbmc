@@ -339,6 +339,10 @@ void CVideoPlayerAudio::Process()
       if (m_audioClock != DVD_NOPTS_VALUE && pts > m_audioClock - delay + 0.5 * DVD_TIME_BASE)
       {
         m_audioSink.Flush();
+        if (audioframe.nb_frames > audioframe.framesOut)
+          m_audioClock += audioframe.duration * (audioframe.nb_frames - audioframe.framesOut) /
+                          audioframe.nb_frames;
+        audioframe.nb_frames = 0;
       }
       // a stream that has stamped no frame yet starts where the player places it
       if (m_audioClock == DVD_NOPTS_VALUE)
