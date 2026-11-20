@@ -21,6 +21,13 @@ extern "C"
 namespace
 {
 constexpr auto TRUEHD_BUF_SIZE = 61440;
+constexpr uint32_t TRUEHD_MAJOR_SYNC = 0xf8726fba;
+constexpr unsigned int TRUEHD_MAX_SUBSTREAMS = 4;
+constexpr unsigned int TRUEHD_UNIT_HEADER_SIZE = 4 + 4 * TRUEHD_MAX_SUBSTREAMS;
+// a major sync follows the 4 byte unit header, and its substream count is the high nibble of
+// its 17th byte, as in ffmpeg's ff_mlp_read_major_sync
+constexpr unsigned int TRUEHD_MAJOR_SYNC_POS = 4;
+constexpr unsigned int TRUEHD_SUBSTREAMS_POS = TRUEHD_MAJOR_SYNC_POS + 16;
 }
 
 CDVDAudioCodecPassthrough::CDVDAudioCodecPassthrough(CProcessInfo &processInfo, CAEStreamInfo::DataType streamType) :
@@ -102,6 +109,7 @@ bool CDVDAudioCodecPassthrough::AddData(const DemuxPacket &packet)
   {
     m_dataSize = m_bufferSize;
     unsigned int consumed = m_parser.AddData(m_backlogBuffer, m_backlogSize, &m_buffer, &m_dataSize);
+    m_parsedBytes += consumed;
     m_bufferSize = std::max(m_bufferSize, m_dataSize);
     if (consumed != m_backlogSize)
     {
@@ -133,6 +141,52 @@ bool CDVDAudioCodecPassthrough::AddData(const DemuxPacket &packet)
     }
   }
 
+  if (m_hints.codec == AV_CODEC_ID_TRUEHD && pData && iSize > 0)
+  {
+    // units chain by their length from the first byte after a reset, a broken chain starts
+    // again at a packet start, and a packet pts belongs to the first unit that starts in it
+    const uint64_t end = m_streamBytes + iSize;
+    bool origin = !m_chainNext;
+    if (origin)
+      m_chainNext = m_streamBytes;
+    double pts = packet.pts;
+    while (m_chainNext && *m_chainNext < end)
+    {
+      const uint8_t* unit = pData + (*m_chainNext - m_streamBytes);
+      const unsigned int left = end - *m_chainNext;
+      const unsigned int length = left < 2 ? 0 : ((unit[0] & 0x0f) << 8 | unit[1]) * 2;
+      if (length < 4 || left < std::min(length, TRUEHD_UNIT_HEADER_SIZE))
+      {
+        m_chainNext.reset();
+        break;
+      }
+
+      // bit n is set if the header is valid for a unit of n substreams without a restart
+      uint8_t parity = unit[0] ^ unit[1] ^ unit[2] ^ unit[3];
+      int mask{0};
+      unsigned int p{4};
+      unsigned int substreamEnd{0};
+      for (unsigned int n = 1; n <= TRUEHD_MAX_SUBSTREAMS && p + 2 <= length; n++)
+      {
+        const unsigned int size = unit[p] & 0x80 ? 4 : 2;
+        const unsigned int nextEnd = ((unit[p] & 0x0f) << 8 | unit[p + 1]) * 2;
+        if (p + size > length || !(unit[p] & 0x40) || nextEnd < substreamEnd)
+          break;
+        substreamEnd = nextEnd;
+        for (unsigned int i = 0; i < size; i++)
+          parity ^= unit[p++];
+        if (((parity >> 4 ^ parity) & 0x0f) == 0x0f && substreamEnd + p <= length)
+          mask |= 1 << n;
+      }
+
+      m_trueHDUnits.push_back({*m_chainNext, m_chainIndex++, mask, origin, pts});
+      origin = false;
+      pts = DVD_NOPTS_VALUE;
+      *m_chainNext += length;
+    }
+    m_streamBytes = end;
+  }
+
   if (pData && !m_backlogSize)
   {
     if (iSize <= 0)
@@ -140,6 +194,7 @@ bool CDVDAudioCodecPassthrough::AddData(const DemuxPacket &packet)
 
     m_dataSize = m_bufferSize;
     int used = m_parser.AddData(pData, iSize, &m_buffer, &m_dataSize);
+    m_parsedBytes += used;
     m_bufferSize = std::max(m_bufferSize, m_dataSize);
 
     if (used != iSize)
@@ -183,7 +238,45 @@ bool CDVDAudioCodecPassthrough::AddData(const DemuxPacket &packet)
     if (m_trueHDBuffer.empty())
       m_trueHDBuffer.resize(TRUEHD_BUF_SIZE);
 
+    const double unitTime = DVD_MSEC_TO_TIME(m_format.m_streamInfo.GetDuration()) / 24;
+    // a major sync gives the substream count
+    const uint8_t* sync = m_buffer + TRUEHD_MAJOR_SYNC_POS;
+    if (m_dataSize > TRUEHD_SUBSTREAMS_POS &&
+        (static_cast<uint32_t>(sync[0]) << 24 | sync[1] << 16 | sync[2] << 8 | sync[3]) ==
+            TRUEHD_MAJOR_SYNC)
+      m_trueHDSubstreams = m_buffer[TRUEHD_SUBSTREAMS_POS] >> 4;
+
+    // a unit on the chain takes the time of the latest stamp at or before it, if every unit the
+    // parser dropped since that stamp is valid for the substreams of the stream
+    const uint64_t unitStart = m_parsedBytes - m_parser.GetBufferSize() - m_dataSize;
+    double pts{DVD_NOPTS_VALUE};
+    while (!m_trueHDUnits.empty() && m_trueHDUnits.front().pos <= unitStart)
+    {
+      const TrueHDUnit& unit = m_trueHDUnits.front();
+      if (unit.origin)
+        m_stampPts = DVD_NOPTS_VALUE;
+      if (unit.pts != DVD_NOPTS_VALUE)
+      {
+        m_stampPts = unit.pts;
+        m_stampIndex = unit.index;
+        m_stampMask = ~0;
+      }
+      if (unit.pos < unitStart)
+        m_stampMask &= unit.mask;
+      else if (m_stampPts != DVD_NOPTS_VALUE && (m_stampMask >> m_trueHDSubstreams & 1))
+        pts = m_stampPts + (unit.index - m_stampIndex) * unitTime;
+      m_trueHDUnits.pop_front();
+    }
+
+    // the buffer's pts is its first unit's pts, back-projected from its latest unit with a pts
+    if (m_trueHDoffset == 0)
+      m_trueHDPts = DVD_NOPTS_VALUE;
+    if (pts != DVD_NOPTS_VALUE)
+      m_trueHDPts = pts - (m_trueHDoffset == 0 ? 0 : m_trueHDframes) * unitTime;
+
     m_dataSize = PackTrueHD();
+    if (m_dataSize)
+      m_trueHDBufferPts = m_trueHDPts;
   }
 
   return true;
@@ -225,7 +318,10 @@ void CDVDAudioCodecPassthrough::GetData(DVDAudioFrame &frame)
   frame.planes = 1;
   frame.bits_per_sample = m_hints.bitspersample;
   frame.duration = DVD_MSEC_TO_TIME(frame.format.m_streamInfo.GetDuration());
-  frame.pts = m_currentPts;
+  if (m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
+    frame.pts = m_trueHDBufferPts;
+  else
+    frame.pts = m_currentPts;
   m_currentPts = DVD_NOPTS_VALUE;
 }
 
@@ -253,6 +349,12 @@ void CDVDAudioCodecPassthrough::Reset()
   m_currentPts = DVD_NOPTS_VALUE;
   m_nextPts = DVD_NOPTS_VALUE;
   m_parser.Reset();
+  m_trueHDUnits.clear();
+  m_chainNext = 0;
+  m_streamBytes = 0;
+  m_parsedBytes = 0;
+  m_stampPts = DVD_NOPTS_VALUE;
+  m_trueHDPts = DVD_NOPTS_VALUE;
 }
 
 int CDVDAudioCodecPassthrough::GetBufferSize()
