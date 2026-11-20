@@ -133,12 +133,14 @@ TEST(TestDVDAudioCodecPassthrough, PackTrueHDRawOversizedGroupDiscardedAndRecove
   CRawPassthroughProcessInfo processInfo;
   CDVDAudioCodecPassthrough codec(processInfo, CAEStreamInfo::STREAM_TYPE_TRUEHD);
   CDVDStreamInfo hints;
+  hints.codec = AV_CODEC_ID_TRUEHD;
   CDVDCodecOptions options;
   ASSERT_TRUE(codec.Open(hints, options));
 
   // 20 * 3072 == 61440 fills the buffer; the 21st frame would overflow by 3072 bytes.
   constexpr double discardedBasePts = 1000000.0;
-  constexpr double frameStepPts = 833.0;
+  // a 48 kHz unit
+  constexpr double frameStepPts = DVD_MSEC_TO_TIME(20) / 24;
   auto oversizedFrame = MakeTrueHDMajorSyncFrame(3072, 0x5A);
   for (unsigned int i = 0; i < 21; ++i)
   {
