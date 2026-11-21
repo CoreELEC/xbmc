@@ -29,6 +29,8 @@ public:
   double GetClockWithVsyncAdjust();
   //! The clock, the epoch of its mapping and the vsync adjust, read together
   double GetClock(int& epoch, double& vsyncAdjust);
+  //! As GetClock(epoch, vsyncAdjust), with the speed the clock runs at, 0 while paused
+  double GetClock(int& epoch, double& vsyncAdjust, double& speed);
 
   //! A `handedOver` error is never skipped as a minor update.
   double ErrorAdjust(double error, const char* log, bool handedOver = false);
