@@ -194,6 +194,10 @@ protected:
   //! Display latency in DVD time the release of the picture at `index` picks with; needs
   //! m_pRenderer and m_presentlock
   double CalcDisplayLatency(int index);
+  //! Presenter thread: the clock and its epoch at the latest vsync edge at or before the read;
+  //! the clock as read while paused or with no vblank published near the read. The vsync adjust
+  //! is the one read with the clock.
+  double GetVsyncEdgeClock(int& epoch, double& vsyncAdjust);
   //! Under m_statelock: the playing video has a refresh switch configured that
   //! UpdateResolution has yet to apply
   bool IsRefreshSwitchPending() const;
