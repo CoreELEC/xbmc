@@ -98,6 +98,14 @@ double CDVDClock::GetClock(int& epoch, double& vsyncAdjust)
   return clock;
 }
 
+double CDVDClock::GetClock(int& epoch, double& vsyncAdjust, double& speed)
+{
+  std::unique_lock lock(m_critSection);
+
+  speed = m_pauseClock ? 0.0 : GetClockSpeed();
+  return GetClock(epoch, vsyncAdjust);
+}
+
 void CDVDClock::SetVsyncAdjust(double adjustment)
 {
   std::unique_lock lock(m_critSection);
