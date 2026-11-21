@@ -34,6 +34,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <cmath>
 #include <memory>
 #include <mutex>
 
@@ -543,7 +544,7 @@ void CRenderManager::PresentFromVsync()
       if (!m_releaseClockTaken)
       {
         double vsyncAdjust = 0.0;
-        clock = m_dvdClock.GetClock(epoch, vsyncAdjust) + vsyncAdjust;
+        clock = GetVsyncEdgeClock(epoch, vsyncAdjust) + vsyncAdjust;
         latency = CalcDisplayLatency(source);
       }
 
@@ -555,6 +556,25 @@ void CRenderManager::PresentFromVsync()
 
   m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
   m_presentevent.notifyAll();
+}
+
+double CRenderManager::GetVsyncEdgeClock(int& epoch, double& vsyncAdjust)
+{
+  double speed = 0.0;
+  double clock = m_dvdClock.GetClock(epoch, vsyncAdjust, speed);
+  const auto clockTime = std::chrono::steady_clock::now();
+
+  // the edge is the latest vsync at or before the read on the lattice of the last published
+  // vblank, which can follow the read or be the one before; an older one is not on it
+  std::chrono::steady_clock::time_point vblank;
+  if (speed != 0 && aml_display_last_vblank(vblank))
+  {
+    const double period = DVD_TIME_BASE / m_displayFps;
+    const double late = std::chrono::duration<double>(clockTime - vblank).count() * DVD_TIME_BASE;
+    if (late < 2 * period)
+      clock -= (late - period * std::floor(late / period)) * speed;
+  }
+  return clock;
 }
 
 void CRenderManager::PreInit()
@@ -1353,7 +1373,8 @@ void CRenderManager::PrepareNextRender()
     m_dvdClock.GetVsyncPhase().CommitVsyncShift();
 
   double vsyncAdjust = 0.0;
-  const double frameOnScreen = m_dvdClock.GetClock(m_releaseClockEpoch, vsyncAdjust);
+  const double frameOnScreen = m_presenting ? GetVsyncEdgeClock(m_releaseClockEpoch, vsyncAdjust)
+                                            : m_dvdClock.GetClock(m_releaseClockEpoch, vsyncAdjust);
   m_releaseClock = frameOnScreen + vsyncAdjust;
   m_releaseClockTaken = true;
   const double frametime =
