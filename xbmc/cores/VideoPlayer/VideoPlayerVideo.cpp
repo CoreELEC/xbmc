@@ -1042,13 +1042,14 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
     if (pOverlay->iPTSStartTime <= overlayPts &&
         (pOverlay->iPTSStopTime > overlayPts || pOverlay->iPTSStopTime == 0))
     {
+      const int depth = pOverlay->IsDiscMenu() ? 0 : pSource->m_3dSubtitleDepth;
       if (pOverlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP))
       {
         for (const auto& child : static_cast<const CDVDOverlayGroup&>(*pOverlay).m_overlays)
-          m_renderManager.AddOverlay(child, child->bForced ? pts : subtitlePts);
+          m_renderManager.AddOverlay(child, child->bForced ? pts : subtitlePts, depth);
       }
       else
-        m_renderManager.AddOverlay(pOverlay, pOverlay->bForced ? pts : subtitlePts);
+        m_renderManager.AddOverlay(pOverlay, pOverlay->bForced ? pts : subtitlePts, depth);
     }
   }
 }
