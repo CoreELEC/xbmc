@@ -114,7 +114,7 @@ static const uint8_t* avc_find_startcode(const uint8_t* p, const uint8_t* end)
   return out;
 }
 
-static FFmpegExtraData hevc_parameter_sets(const uint8_t* data, int size)
+static FFmpegExtraData hevc_parameter_sets(const uint8_t* data, int size, bool& multiLayer)
 {
   using namespace KODI::UTILS::BITSTREAM;
 
@@ -123,6 +123,12 @@ static FFmpegExtraData hevc_parameter_sets(const uint8_t* data, int size)
   NalUnit unit;
   while (reader.Next(unit))
   {
+    if (unit.layerId > 0)
+    {
+      multiLayer = true;
+      continue;
+    }
+
     if (unit.type != HEVC_NAL_VPS && unit.type != HEVC_NAL_SPS && unit.type != HEVC_NAL_PPS)
       continue;
 
@@ -514,7 +520,7 @@ bool CBitstreamConverter::BitstreamConvertInit(const char* filterName,
     // Decoder configuration contains parameter sets; SEI filtering happens on packets.
     m_extraData =
         m_codec == AV_CODEC_ID_HEVC
-            ? hevc_parameter_sets(output->extradata, output->extradata_size)
+            ? hevc_parameter_sets(output->extradata, output->extradata_size, m_hevcMultiLayer)
             : FFmpegExtraData{output->extradata, static_cast<size_t>(output->extradata_size)};
   }
 
@@ -663,7 +669,8 @@ bool CBitstreamConverter::BitstreamConvert(const uint8_t* pData, int iSize)
     return false;
   }
 
-  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5};
+  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5 ||
+                     m_hevcMultiLayer};
   if (rewrite)
   {
     const bool ok{ProcessAnnexB(m_convertPacket->data, m_convertPacket->size)};
@@ -705,7 +712,8 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
   const DoviData* rpuData{nullptr};
 #endif
 
-  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5};
+  const bool rewrite{m_removeDovi || m_removeHdr10Plus || m_convert_dovi || m_setDoviZeroLevel5 ||
+                     m_hevcMultiLayer};
   m_rewriteBuffer.clear();
   if (rewrite)
     m_rewriteBuffer.reserve(static_cast<size_t>(size));
@@ -726,6 +734,10 @@ bool CBitstreamConverter::ProcessAnnexB(const uint8_t* data, int size)
     int32_t finalNalSize{nalSize};
 
     if (m_removeDovi && (unitType == HEVC_NAL_UNSPEC62 || unitType == HEVC_NAL_UNSPEC63))
+      writeBuffer = false;
+
+    // some hw hevc decoders do not ignore units of non-base layers
+    if (m_hevcMultiLayer && unit.layerId > 0)
       writeBuffer = false;
 
     // Try removing HDR10+ only if the NAL is big enough, optimization
