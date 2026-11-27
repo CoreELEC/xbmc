@@ -73,6 +73,7 @@ public:
   void SetConvertDovi(bool value) { m_convert_dovi = value; }
   void SetRemoveDovi(bool value) { m_removeDovi = value; }
   void SetRemoveHdr10Plus(bool value) { m_removeHdr10Plus = value; }
+  void SetKeepHevcLayers(bool value) { m_keepHevcLayers = value; }
   void SetDoviZeroLevel5(bool value) { m_setDoviZeroLevel5 = value; }
   bool GetDoviIsFEL() const { return m_doviIsFEL; }
   bool GetIsHdrPlus() const { return m_IsHdr10Plus; }
@@ -117,6 +118,7 @@ protected:
   bool m_IsHdr10Plus{false};
   bool m_Hdr10PlusTested{false};
   bool m_hevcMultiLayer{false};
+  bool m_keepHevcLayers{false};
 
 private:
   bool BitstreamConvertInit(const char* filterName, const uint8_t* extraData, int extraDataSize);
