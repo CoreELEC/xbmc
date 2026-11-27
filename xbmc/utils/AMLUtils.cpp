@@ -170,6 +170,16 @@ bool aml_support_h264mvc()
   return (has_h264mvc == 1);
 }
 
+bool aml_support_hevc_mv_pair()
+{
+  static int has_hevc_mv_pair = -1;
+
+  if (has_hevc_mv_pair == -1)
+    has_hevc_mv_pair = aml_support_vcodec_profile("\\bhevc_mv_pair:");
+
+  return (has_hevc_mv_pair == 1);
+}
+
 AML_SUPPORT_H264_4K2K aml_support_h264_4k2k()
 {
   static AML_SUPPORT_H264_4K2K has_h264_4k2k = AML_SUPPORT_H264_4K2K_UNINIT;
