@@ -62,6 +62,7 @@ bool aml_support_hevc_8k4k();
 bool aml_support_hevc_10bit();
 bool aml_support_h266();
 bool aml_support_h264mvc();
+bool aml_support_hevc_mv_pair();
 AML_SUPPORT_H264_4K2K aml_support_h264_4k2k();
 bool aml_support_vp9();
 bool aml_support_av1();
