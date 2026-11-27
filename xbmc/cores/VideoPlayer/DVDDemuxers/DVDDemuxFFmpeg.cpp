@@ -2414,6 +2414,16 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
             st->stereo_mode = stereoMode.empty() ? "block_lr" : stereoMode;
           }
         }
+        if (pStream->codecpar->codec_id == AV_CODEC_ID_HEVC && stereoMode.empty() &&
+            ((pStream->codecpar->width == 3840 && pStream->codecpar->height == 2160) ||
+             (pStream->codecpar->width == 1920 &&
+              (pStream->codecpar->height == 1080 || pStream->codecpar->height == 1088))) &&
+            (pStream->disposition & AV_DISPOSITION_MULTILAYER) &&
+            static_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem())
+                ->GetAmlDisplay()
+                ->aml_display_support_3d() &&
+            aml_support_hevc_mv_pair())
+          st->stereo_mode = "block_lr";
         break;
       }
       case AVMEDIA_TYPE_DATA:
