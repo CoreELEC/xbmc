@@ -14,6 +14,7 @@
 #include "threads/CriticalSection.h"
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "utils/BitstreamConverter.h"
+#include "utils/HevcMultiviewRewriter.h"
 #include "utils/MVCFrameNumRewriter.h"
 #include "utils/MVCOffsetMetadata.h"
 
@@ -96,6 +97,7 @@ public:
 protected:
   void            Close(void);
   void            FrameRateTracking(uint8_t *pData, int iSize, double dts, double pts);
+  void PlayHevcBaseView();
   //void            RemoveInfo(CDVDAmlogicInfo* info);
 
   std::shared_ptr<CAMLCodec> m_Codec;
@@ -121,6 +123,12 @@ protected:
   // MVC: avoid frame_num wrap-arounds in the MVC firmware
   std::unique_ptr<CMVCFrameNumRewriter> m_frameNumRewriter;
   std::vector<uint8_t> m_frameNumBuffer;
+  std::unique_ptr<CHevcMultiviewRewriter> m_mvRewriter;
+  std::vector<uint8_t> m_mvBuffer;
+  int m_hevcMvPairDoubleWrite{0};
+  FFmpegExtraData m_hevcBaseExtraData;
+  bool m_mvRewriterFailed{false};
+  bool m_mvStartRejected{false};
   std::unique_ptr<CMVCOffsetMetadata> m_mvcOffsets;
   int m_subtitlePlane{CMVCOffsetMetadata::NO_PLANE};
 private:
