@@ -30,6 +30,7 @@ set(SOURCES ActorProtocol.cpp
             GpuInfo.cpp
             GroupUtils.cpp
             HDRUtils.cpp
+            HevcMultiviewRewriter.cpp
             HTMLUtil.cpp
             HttpHeader.cpp
             HttpParser.cpp
@@ -123,6 +124,7 @@ set(HEADERS ActorProtocol.h
             GroupUtils.h
             HDRCapabilities.h
             HDRUtils.h
+            HevcMultiviewRewriter.h
             HTMLUtil.h
             HttpHeader.h
             HttpParser.h
