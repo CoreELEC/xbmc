@@ -612,8 +612,10 @@ bool CWinSystemAmlogicGLESContext::BeginGuiComposite(bool guiWillRender)
   // Clear only when the FBO holds stale content; idle frames are already clean.
   if (!m_guiFboClean)
   {
+    glDisable(GL_SCISSOR_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_SCISSOR_TEST);
     m_guiFboClean = true;
   }
 
@@ -633,8 +635,10 @@ void CWinSystemAmlogicGLESContext::EndGuiComposite()
   // never called. Without this clear, letterbox areas retain stale content
   // from the swap chain when the display resolution doesn't change between
   // GUI and video playback.
+  glDisable(GL_SCISSOR_TEST);
   glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
   glClear(GL_COLOR_BUFFER_BIT);
+  glEnable(GL_SCISSOR_TEST);
 }
 
 // CompositeGui is the last GL operation in the frame (called just before EndRender).
@@ -675,6 +679,10 @@ void CWinSystemAmlogicGLESContext::CompositeGui()
 
   GLfloat proj[16] = {2.0f / w, 0, 0, 0, 0, -2.0f / h, 0, 0, 0, 0, -1, 0, -1.0f, 1.0f, 0, 1};
 
+  CRect viewPort;
+  GetViewPort(viewPort);
+  SetViewPort(CRect(0.0f, 0.0f, w, h));
+
   m_compositeShader->SetProjection(proj);
   m_compositeShader->Enable();
 
@@ -696,6 +704,7 @@ void CWinSystemAmlogicGLESContext::CompositeGui()
   glDisableVertexAttribArray(texLoc);
 
   m_compositeShader->Disable();
+  SetViewPort(viewPort);
 }
 
 EGLDisplay CWinSystemAmlogicGLESContext::GetEGLDisplay() const
