@@ -78,6 +78,13 @@ public:
   void          SetSpeed(int speed);
   void          SetDrain(bool drain){m_drain = drain;};
   void          SetDoviZeroLevel5(bool value);
+  void          SetHevcMvPair(int doubleWriteMode, int pocOffset)
+  {
+    m_hevcMvPairDoubleWrite = doubleWriteMode;
+    m_hevcMvPairPocOffset = pocOffset;
+    m_hevcMvPairBaseLeft = true;
+  }
+  void          SetHevcMvPairBaseLeft(bool baseLeft) { m_hevcMvPairBaseLeft = baseLeft; }
   void          SetVideoRect(const CRect &SrcRect, const CRect &DestRect);
   void          SetVideoRate(int videoRate);
   uint64_t      GetOMXPts() const { return m_cur_pts; }
@@ -162,6 +169,10 @@ private:
   bool             m_vadj1_enabled = false;
   RESOLUTION       m_video_res = RES_INVALID;
   bool             m_fullStereoFramePacking = false;
+  int              m_hevcMvPairDoubleWrite{0};
+  int              m_hevcMvPairPocOffset{0};
+  bool             m_hevcMvPairSwap{false};
+  std::atomic<bool> m_hevcMvPairBaseLeft{true};
 
   static const unsigned int STATE_PREFILLED  = 1;
   static const unsigned int STATE_HASPTS     = 2;
