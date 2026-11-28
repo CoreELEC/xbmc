@@ -20,8 +20,12 @@ public:
   CVsyncPhase& operator=(const CVsyncPhase&) = delete;
 
   //! The display vsync period the clock sync holds the clock to, 0 when off or without the
-  //! vsync presenter
+  //! vsync presenter. The display period stays, no longer held to whole periods.
   void SetPhasePeriod(double period);
+  //! The phase period, 0 when off or without the vsync presenter, and the period of the
+  //! pictures on the display, a refresh without a picture. With `whole` the clock sync holds the
+  //! clock to it, so a clock move keeps the picture only by whole periods.
+  void SetPeriods(double phasePeriod, double displayPeriod, bool whole);
   //! Ends the phase and waits for a phase reading; a vsync adjust set without a phase is cleared
   void SetVsyncPhasePending();
   //! Ends a pending or published phase, which moves into the clock, so the clock with the
@@ -45,6 +49,9 @@ public:
   //! As GetVsyncPhaseId(), with `shift` the sum of all phase shifts, marked as followed,
   //! and the phase period, 0 without a phase or while the speed is adjusted
   int FollowVsyncPhase(double& shift, double& period);
+  //! The display period and `whole` as set, without following the shift; false before a display
+  //! period is set and while the phase is pending or published at an older epoch
+  bool GetDisplayPeriod(double& period, bool& whole);
   //! Asks the audio to book the phase shifts it has not followed, if there are any
   void CommitVsyncShift();
   //! Whether a commit asked for since the audio last followed is still owed, once
@@ -71,6 +78,8 @@ private:
 
   CDVDClock& m_clock;
   double m_phasePeriod{0.0};
+  double m_displayPeriod{0.0};
+  bool m_wholeDisplayPeriods{false};
   State m_state{State::NONE};
   int m_epoch{0};
   int m_generation{0};

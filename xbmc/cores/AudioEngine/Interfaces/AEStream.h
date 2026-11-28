@@ -41,6 +41,15 @@ public:
     period = 0.0;
     return 0;
   }
+  //! The period in ms of the pictures on the display, a refresh without a picture, and whether
+  //! clock moves keep them only by whole periods; false while it is unknown or the clock sync
+  //! phase is pending
+  virtual bool GetDisplayPeriod(double& period, bool& whole)
+  {
+    period = 0.0;
+    whole = false;
+    return false;
+  }
   //! Whether the clock asks once to book the phase shifts not followed so far
   virtual bool TakeSyncShiftCommit() { return false; }
 };
@@ -61,8 +70,10 @@ public:
     SYNC_ADJUST
   };
   AESyncState state;
-  //! The error is a late start the engine left to the player's clock
+  //! The error is one the engine left to the player's clock
   bool syncErrorHandedOver{false};
+  //! The error handed over is for the clock to move by in full
+  bool exactHandover{false};
 };
 
 /**

@@ -188,6 +188,9 @@ protected:
   //! Render thread: reads the refresh rate of the display mode when the mode changes or is applied
   //! again
   void UpdateDisplayFps();
+  //! Under m_statelock: turns the clock sync off and sets the display period to a refresh of
+  //! `displayFps`, writing the clock only when either changes
+  void UpdateDisplayPeriod(double displayFps);
   //! Release lead in ms of the picture at `index` without the video delay and the per-frame
   //! adjustment; needs m_pRenderer and m_presentlock
   double CalcReleaseLead(int index);
@@ -315,6 +318,8 @@ protected:
     double m_syncOffset;
     bool m_enabled;
     double m_phasePeriod;
+    // the display period set while the clock sync is off, 0 after a reset
+    double m_displayPeriod;
   };
   CClockSync m_clockSync;
 
