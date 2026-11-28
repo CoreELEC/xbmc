@@ -31,6 +31,8 @@ public:
   }
   void Add(double error)
   {
+    if (!m_count)
+      m_window.Set(m_interval);
     m_buffer += error;
     m_count++;
   }
@@ -40,6 +42,7 @@ public:
     m_buffer = 0.0;
     m_lastError = 0.0;
     m_count  = 0;
+    m_interval = interval;
     m_timer.Set(interval);
   }
 
@@ -47,12 +50,13 @@ public:
   {
     m_buffer = 0.0;
     m_count = 0;
+    m_interval = interval;
     m_timer.Set(interval);
   }
 
   bool Get(double& error, std::chrono::milliseconds interval = std::chrono::milliseconds(100))
   {
-    if(m_timer.IsTimePast())
+    if (m_count && m_window.IsTimePast())
     {
       error = Get();
       Flush(interval);
@@ -99,6 +103,9 @@ protected:
   double m_lastError;
   int m_count;
   XbmcThreads::EndTime<> m_timer;
+  // the averaging window opens at its first measurement
+  XbmcThreads::EndTime<> m_window;
+  std::chrono::milliseconds m_interval{100};
 };
 
 class CActiveAEStreamBuffers
