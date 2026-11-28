@@ -409,6 +409,18 @@ int CAudioSinkAE::FollowSyncPhase(double& shift, double& period)
   return id;
 }
 
+bool CAudioSinkAE::GetDisplayPeriod(double& period, bool& whole)
+{
+  period = 0.0;
+  whole = false;
+  if (!m_pClock)
+    return false;
+
+  const bool known = m_pClock->GetVsyncPhase().GetDisplayPeriod(period, whole);
+  period = period / DVD_TIME_BASE * 1000;
+  return known;
+}
+
 bool CAudioSinkAE::TakeSyncShiftCommit()
 {
   return m_pClock && m_pClock->GetVsyncPhase().TakeVsyncShiftCommit();

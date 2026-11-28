@@ -3163,7 +3163,32 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} dropped", error);
   }
 
-  if (newerror && fabs(error) > threshold && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC)
+  if (newerror && m_mode == MODE_RAW &&
+      stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC)
+  {
+    // Passthrough once heard is not altered, the picture follows it instead. A move of under half
+    // a display period does not reach the picture, and one within the spread of the average is
+    // noise, so it is left.
+    double period{0.0};
+    bool whole{false};
+    int count{0};
+    const double spread = stream->m_syncError.GetLastSpread(count);
+    const bool follow =
+        stream->m_pClock->GetDisplayPeriod(period, whole) && fabs(error) > period / 2 + spread;
+    CLog::Log(LOGDEBUG, LOGAUDIO,
+              "ActiveAE::SyncStream - average error {:.3f}ms spread {:.3f}ms of {:d} measurements, "
+              "display period {:.3f}ms, follow {}",
+              error, spread, count, period, follow);
+    if (follow)
+    {
+      // a long average can span a step, so the move is measured anew
+      stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
+      stream->m_syncErrorBooked = false;
+      stream->m_syncError.SetErrorInterval(100ms);
+    }
+  }
+  else if (newerror && fabs(error) > threshold &&
+           stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC)
   {
     stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
     stream->m_resampleIntegral = 0;
@@ -3182,6 +3207,24 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     stream->m_lastSyncError = error;
     stream->m_syncErrorBooked = true;
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error of {:f}, start adjusting", error);
+  }
+  else if (newerror && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST &&
+           !stream->m_syncErrorBooked && m_mode == MODE_RAW)
+  {
+    // the clock moves to the audio in whole display periods where the clock sync holds them; in a
+    // drain no packet follows for the player to apply a move, so the audio stays as it is
+    double period{0.0};
+    bool whole{false};
+    double handover{0.0};
+    if (!stream->m_drain && stream->m_pClock->GetDisplayPeriod(period, whole))
+      handover = whole && period > 0 ? period * std::round(error / period) : error;
+    stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
+    stream->m_syncError.Flush(1000ms);
+    stream->m_syncError.Correction(handover);
+    stream->m_startHandedOver = handover != 0;
+    CLog::Log(LOGDEBUG, LOGAUDIO,
+              "ActiveAE::SyncStream - error of {:f}, {:f} left to the player's clock", error,
+              handover);
   }
   else if (newerror && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST &&
            !stream->m_syncErrorBooked)
