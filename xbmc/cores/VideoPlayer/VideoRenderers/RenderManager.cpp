@@ -75,6 +75,7 @@ void CRenderManager::CClockSync::Reset()
   m_syncOffset = 0;
   m_enabled = false;
   m_phasePeriod = 0;
+  m_displayPeriod = 0;
 }
 
 CRenderManager::CRenderManager(CDVDClock &clock, IRenderMsg *player) :
@@ -82,6 +83,7 @@ CRenderManager::CRenderManager(CDVDClock &clock, IRenderMsg *player) :
   m_playerPort(player)
 {
   m_render_timeout = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoDecoderTimeout;
+  m_clockSync.Reset();
 }
 
 CRenderManager::~CRenderManager()
@@ -354,7 +356,10 @@ void CRenderManager::FrameMove()
     std::unique_lock lock(m_statelock);
 
     if (m_renderState == STATE_UNCONFIGURED)
+    {
+      UpdateDisplayPeriod(m_displayFps);
       return;
+    }
     else if (m_renderState == STATE_CONFIGURING)
     {
       lock.unlock();
@@ -1061,6 +1066,15 @@ void CRenderManager::UpdateDisplayFps()
   m_displayFpsStale = false;
 }
 
+void CRenderManager::UpdateDisplayPeriod(double displayFps)
+{
+  const double displayPeriod = DVD_TIME_BASE / displayFps;
+  if (m_clockSync.m_enabled || displayPeriod != m_clockSync.m_displayPeriod)
+    m_dvdClock.GetVsyncPhase().SetPeriods(0, displayPeriod, false);
+  m_clockSync.m_enabled = false;
+  m_clockSync.m_displayPeriod = displayPeriod;
+}
+
 void CRenderManager::UpdateResolution()
 {
   if (m_bTriggerUpdateResolution)
@@ -1632,17 +1646,15 @@ void CRenderManager::CheckEnableClockSync()
         m_clockSync.m_syncOffset = 0;
         m_dvdClock.GetVsyncPhase().SetVsyncPhasePending();
       }
-      // the clock keeps the phase period from a change to the next one or a reset
-      m_dvdClock.GetVsyncPhase().SetPhasePeriod(m_presenting ? phasePeriod : 0);
+      // the clock keeps the periods from a change to the next one or a reset
+      m_dvdClock.GetVsyncPhase().SetPeriods(m_presenting ? phasePeriod : 0, phasePeriod, true);
     }
     m_clockSync.m_enabled = true;
     m_clockSync.m_phasePeriod = phasePeriod;
   }
   else
   {
-    if (m_clockSync.m_enabled)
-      m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
-    m_clockSync.m_enabled = false;
+    UpdateDisplayPeriod(displayFps);
     // a start sync waits for the refresh rate that the pending switch sets
     if (m_presenting && IsRefreshSwitchPending())
       m_dvdClock.GetVsyncPhase().SetVsyncPhasePending();
