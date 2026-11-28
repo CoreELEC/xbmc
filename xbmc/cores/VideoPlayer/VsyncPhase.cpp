@@ -20,6 +20,16 @@ void CVsyncPhase::SetPhasePeriod(double period)
   std::unique_lock lock(m_clock.m_critSection);
 
   m_phasePeriod = period;
+  m_wholeDisplayPeriods = false;
+}
+
+void CVsyncPhase::SetPeriods(double phasePeriod, double displayPeriod, bool whole)
+{
+  std::unique_lock lock(m_clock.m_critSection);
+
+  m_phasePeriod = phasePeriod;
+  m_displayPeriod = displayPeriod;
+  m_wholeDisplayPeriods = whole;
 }
 
 void CVsyncPhase::SetVsyncPhasePending()
@@ -155,6 +165,15 @@ int CVsyncPhase::FollowVsyncPhase(double& shift, double& period)
   shift = m_shift;
   period = m_state == State::NONE || m_clock.m_speedAdjust != 0 ? 0.0 : m_phasePeriod;
   return GetVsyncPhaseId();
+}
+
+bool CVsyncPhase::GetDisplayPeriod(double& period, bool& whole)
+{
+  std::unique_lock lock(m_clock.m_critSection);
+
+  period = m_displayPeriod;
+  whole = m_wholeDisplayPeriods;
+  return m_displayPeriod > 0 && GetVsyncPhaseId() != -1;
 }
 
 void CVsyncPhase::CommitVsyncShift()
