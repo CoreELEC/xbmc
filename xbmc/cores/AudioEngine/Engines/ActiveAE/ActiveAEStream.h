@@ -15,6 +15,7 @@
 #include "cores/AudioEngine/Utils/AELimiter.h"
 #include "threads/Event.h"
 
+#include <algorithm>
 #include <atomic>
 #include <deque>
 
@@ -33,8 +34,14 @@ public:
   {
     if (!m_count)
       m_window.Set(m_interval);
+    if (m_partCount && m_part.IsTimePast())
+      EndPart();
+    if (!m_partCount)
+      m_part.Set(std::chrono::milliseconds(100));
     m_buffer += error;
     m_count++;
+    m_partBuffer += error;
+    m_partCount++;
   }
 
   void Flush(std::chrono::milliseconds interval = std::chrono::milliseconds(100))
@@ -44,6 +51,9 @@ public:
     m_count  = 0;
     m_interval = interval;
     m_timer.Set(interval);
+    m_partBuffer = 0.0;
+    m_partCount = 0;
+    m_parts = 0;
   }
 
   void SetErrorInterval(std::chrono::milliseconds interval = std::chrono::milliseconds(100))
@@ -51,12 +61,19 @@ public:
     m_buffer = 0.0;
     m_count = 0;
     m_interval = interval;
+    m_partBuffer = 0.0;
+    m_partCount = 0;
+    m_parts = 0;
   }
 
   bool Get(double& error, std::chrono::milliseconds interval = std::chrono::milliseconds(100))
   {
     if (m_count && m_window.IsTimePast())
     {
+      if (m_partCount)
+        EndPart();
+      m_lastSpread = (m_partMax - m_partMin) / 2;
+      m_lastCount = m_count;
       error = Get();
       Flush(interval);
       m_lastError = error;
@@ -90,6 +107,13 @@ public:
     m_lastError += correction;
   }
 
+  // Half the range of the 100 ms means in the error last averaged, and its measurements.
+  double GetLastSpread(int& count) const
+  {
+    count = m_lastCount;
+    return m_lastSpread;
+  }
+
 protected:
   double Get() const
   {
@@ -97,6 +121,15 @@ protected:
       return m_buffer / m_count;
     else
       return 0.0;
+  }
+  void EndPart()
+  {
+    const double mean = m_partBuffer / m_partCount;
+    m_partMin = m_parts ? std::min(m_partMin, mean) : mean;
+    m_partMax = m_parts ? std::max(m_partMax, mean) : mean;
+    m_parts++;
+    m_partBuffer = 0.0;
+    m_partCount = 0;
   }
   double m_buffer;
   double m_lastError;
@@ -106,6 +139,15 @@ protected:
   // the averaging window opens at its first measurement
   XbmcThreads::EndTime<> m_window;
   std::chrono::milliseconds m_interval{100};
+  // parts as long as the start sync measurement, whose means one outlier barely moves
+  XbmcThreads::EndTime<> m_part;
+  double m_partBuffer{0.0};
+  int m_partCount{0};
+  int m_parts{0};
+  double m_partMin{0.0};
+  double m_partMax{0.0};
+  double m_lastSpread{0.0};
+  int m_lastCount{0};
 };
 
 class CActiveAEStreamBuffers
@@ -266,8 +308,10 @@ protected:
   CSyncError m_syncError;
   double m_lastSyncError;
   CAESyncInfo::AESyncState m_syncState;
-  // Whether late audio was left to the player's clock and no error was averaged since
+  // Whether an error was left to the player's clock and no error was averaged since
   bool m_lateStartHandedOver{false};
+  // whether the error handed over is for the clock to move by in full
+  bool m_exactHandover{false};
   // the part of the muted frames' duration their whole-millisecond pause bursts left out
   double m_pauseBurstCarry{0.0};
   // whether every frame since the sync start was paused or skipped
