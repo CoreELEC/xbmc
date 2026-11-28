@@ -239,6 +239,7 @@ protected:
     bool m_handoverRead{false};
     CAESyncInfo::AESyncState m_syncState;
     bool m_syncErrorHandedOver{false};
+    bool m_exactHandover{false};
     // paused by the player since the engine last restarted the stream's sync
     bool m_syncPaused{false};
   };
