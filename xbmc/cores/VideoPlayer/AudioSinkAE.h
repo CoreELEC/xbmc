@@ -70,6 +70,7 @@ public:
   bool IsClockHeld() override;
   bool TakeSeekStart() override;
   int FollowSyncPhase(double& shift, double& period) override;
+  bool GetDisplayPeriod(double& period, bool& whole) override;
   bool TakeSyncShiftCommit() override;
 
   CAEStreamInfo::DataType GetPassthroughStreamType(AVCodecID codecId, int samplerate, int profile);
