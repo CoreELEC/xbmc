@@ -51,7 +51,7 @@ public:
   double GetDelay(); // returns the time it takes to play a packet if we add one at this time
   double GetSyncError();
   void SetSyncErrorCorrection(double correction);
-  bool TakeHandedOverSyncError();
+  bool TakeHandedOverSyncError(bool& exact);
   void SetSeekStart(bool seekStart);
 
   /*!
@@ -70,6 +70,7 @@ public:
   bool IsClockHeld() override;
   bool TakeSeekStart() override;
   int FollowSyncPhase(double& shift, double& period) override;
+  bool GetDisplayPeriod(double& period, bool& whole) override;
   bool TakeSyncShiftCommit() override;
 
   CAEStreamInfo::DataType GetPassthroughStreamType(AVCodecID codecId, int samplerate, int profile);
@@ -81,6 +82,7 @@ protected:
   double m_syncError;
   unsigned int m_syncErrorTime;
   bool m_syncErrorHandedOver{false};
+  bool m_exactHandover{false};
   std::atomic<bool> m_seekStart{false};
   double m_resampleRatio = 0.0; // invalid
   CCriticalSection m_critSection;
