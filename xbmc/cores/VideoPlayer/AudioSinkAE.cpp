@@ -134,7 +134,7 @@ unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
   do
   {
     IAEStream::ExtData ext;
-    if (offset == 0)
+    if (offset == 0 && audioframe.pts != DVD_NOPTS_VALUE)
     {
       ext.pts = audioframe.pts / DVD_TIME_BASE * 1000;
     }
@@ -160,8 +160,11 @@ unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
     lock.lock();
   } while (!m_bAbort);
 
-  m_playingPts = audioframe.pts + audioframe.duration - GetDelay();
-  m_timeOfPts = m_pClock->GetAbsoluteClock();
+  if (audioframe.pts != DVD_NOPTS_VALUE)
+  {
+    m_playingPts = audioframe.pts + audioframe.duration - GetDelay();
+    m_timeOfPts = m_pClock->GetAbsoluteClock();
+  }
 
   return total - frames;
 }
