@@ -2306,7 +2306,8 @@ bool CActiveAE::RunStages()
             buf->timestamp - (buf->pkt_start_offset * 1000.0 / buf->pkt->config.sample_rate);
         double delay = status.GetDelay() * 1000;
         double playingPts = pts - delay;
-        double maxError = ((*it)->m_syncState == CAESyncInfo::SYNC_INSYNC) ? 1000 : 5000;
+        // outside sync the error is corrected as measured
+        double maxError = ((*it)->m_syncState == CAESyncInfo::SYNC_INSYNC) ? 1000 : INFINITY;
         double error = playingPts - (*it)->m_pClock->GetClock();
 
         if (error > maxError)
@@ -2766,9 +2767,10 @@ double CActiveAE::SkipSyncSamples(CActiveAEStream* stream, CSampleBuffer* buf, d
     return frame;
   }
 
-  int framesToSkip = static_cast<int>(std::lround(ms / 1000 * buf->pkt->config.sample_rate));
-  if (framesToSkip > buf->pkt->nb_samples)
-    framesToSkip = buf->pkt->nb_samples;
+  const double frames = ms / 1000 * buf->pkt->config.sample_rate;
+  int framesToSkip = buf->pkt->nb_samples;
+  if (frames < framesToSkip)
+    framesToSkip = static_cast<int>(std::lround(frames));
   if (m_mode == MODE_TRANSCODE)
   {
     if (framesToSkip > static_cast<int>(m_encoderFormat.m_frames / 2))
