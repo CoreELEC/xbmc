@@ -2464,7 +2464,8 @@ bool CActiveAE::RunStages()
             (buf->pkt_start_offset * 1000.0 / buf->pkt->config.sample_rate) * buf->mediaSpeed;
         double delay = status.GetDelay() * 1000 * m_stats.GetQueuedMediaSpeed();
         double playingPts = pts - delay;
-        double maxError = ((*it)->m_syncState == CAESyncInfo::SYNC_INSYNC) ? 1000 : 5000;
+        // outside sync the error is corrected as measured
+        double maxError = ((*it)->m_syncState == CAESyncInfo::SYNC_INSYNC) ? 1000 : INFINITY;
         double error = playingPts - (*it)->m_pClock->GetClock();
 
         if (error > maxError)
@@ -2975,10 +2976,10 @@ double CActiveAE::SkipSyncSamples(CActiveAEStream* stream, CSampleBuffer* buf, d
   }
 
   // skipped samples cover media at the speed they were produced at
-  int framesToSkip =
-      static_cast<int>(std::lround(ms / buf->mediaSpeed / 1000 * buf->pkt->config.sample_rate));
-  if (framesToSkip > buf->pkt->nb_samples)
-    framesToSkip = buf->pkt->nb_samples;
+  const double frames = ms / buf->mediaSpeed / 1000 * buf->pkt->config.sample_rate;
+  int framesToSkip = buf->pkt->nb_samples;
+  if (frames < framesToSkip)
+    framesToSkip = static_cast<int>(std::lround(frames));
   const int bytesToSkip =
       framesToSkip * buf->pkt->bytes_per_sample * buf->pkt->config.channels / buf->pkt->planes;
   for (int i = 0; i < buf->pkt->planes; i++)
