@@ -1081,7 +1081,7 @@ bool CAMLDisplay::set_native_resolution(const RESOLUTION_INFO &res, std::string 
 {
   bool result = false;
 
-  if (aml_get_cpufamily_id() < AML_T7)
+  if (aml_get_cpufamily_id() < AML_T7 || aml_get_cpufamily_id() == AML_S4)
   {
     handle_display_stereo_mode(stereo_mode);
     result = set_display_resolution(res, framebuffer_name, force_mode_switch, hotplug_mode_switch);
