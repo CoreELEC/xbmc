@@ -4,6 +4,7 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  *  See LICENSES/README.md for more information.
  */
+#include <algorithm>
 #include <drm_fourcc.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
@@ -191,6 +192,11 @@ CAMLDRMUtils::CAMLDRMUtils()
               __FUNCTION__, strerror(errno));
     throw std::runtime_error("failed to enable DRM client cap");
   }
+
+  ret = drmSetClientCap(m_fd, DRM_CLIENT_CAP_STEREO_3D, 1);
+  if (ret)
+    CLog::Log(LOGWARNING, "CAMLDRMUtils::{} - failed to set stereo 3d capability: {}",
+              __FUNCTION__, strerror(errno));
 
   aml_init_drmDevice();
 }
@@ -520,9 +526,58 @@ std::string CAMLDRMUtils::aml_get_drmDevice_modes(void)
   CLog::Log(LOGDEBUG, "CAMLDRMUtils::{} - connector have {:d} modes", __FUNCTION__, m_connector->count_modes);
   for (int i = 0; i < m_connector->count_modes; i++)
   {
+    if (m_connector->modes[i].flags & DRM_MODE_FLAG_3D_MASK)
+      continue;
+
     std::string mode = static_cast<std::string>(m_connector->modes[i].name);
     CLog::Log(LOGDEBUG, "CAMLDRMUtils::{} - mode[{:d}]: {}", __FUNCTION__, i, mode);
     modes += mode + "\n";
+  }
+
+  return modes;
+}
+
+// get the 3D modes of the connector in the disp_cap_3d form, e.g. "1080p24hz FramePacking"
+std::string CAMLDRMUtils::aml_get_drmDevice_3d_modes()
+{
+  std::unique_lock<CCriticalSection> lock(m_drmSection);
+  std::vector<std::pair<std::string, std::string>> modes3d;
+  std::string modes;
+
+  if (!m_connector)
+    return modes;
+
+  for (int i = 0; i < m_connector->count_modes; i++)
+  {
+    std::string format;
+    switch (m_connector->modes[i].flags & DRM_MODE_FLAG_3D_MASK)
+    {
+      case DRM_MODE_FLAG_3D_FRAME_PACKING:
+        format = " FramePacking";
+        break;
+      case DRM_MODE_FLAG_3D_TOP_AND_BOTTOM:
+        format = " TopBottom";
+        break;
+      case DRM_MODE_FLAG_3D_SIDE_BY_SIDE_HALF:
+        format = " SidebySide";
+        break;
+      default:
+        continue;
+    }
+
+    const std::string name = m_connector->modes[i].name;
+    auto it = std::find_if(modes3d.begin(), modes3d.end(),
+                           [&name](const auto& mode) { return mode.first == name; });
+    if (it == modes3d.end())
+      modes3d.emplace_back(name, format);
+    else if (it->second.find(format) == std::string::npos)
+      it->second += format;
+  }
+
+  for (const auto& [name, formats] : modes3d)
+  {
+    CLog::Log(LOGDEBUG, "CAMLDRMUtils::{} - 3D mode: {}{}", __FUNCTION__, name, formats);
+    modes += name + formats + "\n";
   }
 
   return modes;
@@ -894,6 +949,9 @@ bool CAMLDRMUtils::aml_set_drmDevice_active(std::string mode,
   {
     for (int i = 0; i < m_connector->count_modes; i++)
     {
+      if (m_connector->modes[i].flags & DRM_MODE_FLAG_3D_MASK)
+        continue;
+
       std::string connector_mode = static_cast<std::string>(m_connector->modes[i].name);
       if (StringUtils::EqualsNoCase(connector_mode, mode))
       {
@@ -1082,76 +1140,21 @@ void CAMLDisplay::aml_refresh_display_caps()
 
   m_is_widescreen = is_widescreen;
 
-  // refresh 3D capability
-  bool support_3d = false;
-  CSysfsPath amhdmitx0_support_3d{"/sys/class/amhdmitx/amhdmitx0/support_3d"};
-  if (amhdmitx0_support_3d.Exists())
-    support_3d = amhdmitx0_support_3d.Get<int>().value_or(0);
-
-  m_support_3d = support_3d;
+  m_support_3d = !m_amlDRMUtils->aml_get_drmDevice_3d_modes().empty();
 }
 
 bool CAMLDisplay::set_native_resolution(const RESOLUTION_INFO &res, std::string framebuffer_name,
   const RenderStereoMode stereo_mode, bool force_mode_switch, bool hotplug_mode_switch)
 {
-  bool result = false;
+  const bool result = set_display_resolution(res, framebuffer_name, stereo_mode, force_mode_switch,
+                                             hotplug_mode_switch);
+  m_stereo_mode = stereo_mode;
 
-  if (aml_get_cpufamily_id() < AML_T7 || aml_get_cpufamily_id() == AML_S4)
-  {
-    handle_display_stereo_mode(stereo_mode);
-    result = set_display_resolution(res, framebuffer_name, stereo_mode, force_mode_switch,
-                                    hotplug_mode_switch);
-    if (stereo_mode != RenderStereoMode::OFF)
-      CSysfsPath("/sys/class/amhdmitx/amhdmitx0/phy", 1);
-  }
-  else
-  {
-    if (stereo_mode == RenderStereoMode::HARDWAREBASED ||
-        stereo_mode == RenderStereoMode::OFF || stereo_mode == RenderStereoMode::MONO)
-      handle_display_stereo_mode(stereo_mode);
-    result = set_display_resolution(res, framebuffer_name, stereo_mode, force_mode_switch,
-                                    hotplug_mode_switch);
-    if (stereo_mode != RenderStereoMode::HARDWAREBASED &&
-        stereo_mode != RenderStereoMode::OFF && stereo_mode != RenderStereoMode::MONO)
-      handle_display_stereo_mode(stereo_mode);
-  }
+  if ((aml_get_cpufamily_id() < AML_T7 || aml_get_cpufamily_id() == AML_S4) &&
+      stereo_mode != RenderStereoMode::OFF)
+    CSysfsPath("/sys/class/amhdmitx/amhdmitx0/phy", 1);
 
   return result;
-}
-
-void CAMLDisplay::handle_display_stereo_mode(const RenderStereoMode stereo_mode)
-{
-  if (m_stereo_mode == RenderStereoMode::UNDEFINED)
-  {
-    CSysfsPath _kernel_stereo_mode{"/sys/class/amhdmitx/amhdmitx0/stereo_mode"};
-    if (_kernel_stereo_mode.Exists())
-      m_stereo_mode = static_cast<RenderStereoMode>(
-          _kernel_stereo_mode.Get<int>().value_or(static_cast<int>(RenderStereoMode::UNDEFINED)));
-  }
-
-  if (m_stereo_mode != stereo_mode)
-  {
-    std::string command = "3doff";
-    switch (stereo_mode)
-    {
-      case RenderStereoMode::SPLIT_VERTICAL:
-        command = "3dlr";
-        break;
-      case RenderStereoMode::SPLIT_HORIZONTAL:
-        command = "3dtb";
-        break;
-      case RenderStereoMode::HARDWAREBASED:
-        command = "3dfp";
-        break;
-      default:
-        // nothing - command is already initialised to "3doff"
-        break;
-    }
-
-    CLog::Log(LOGDEBUG, "CAMLDisplay::{} setting new mode: {}", __FUNCTION__, command);
-    CSysfsPath("/sys/class/amhdmitx/amhdmitx0/config", command);
-    m_stereo_mode = stereo_mode;
-  }
 }
 
 bool CAMLDisplay::set_display_resolution(const RESOLUTION_INFO &res, std::string framebuffer_name,
@@ -1366,14 +1369,7 @@ bool CAMLDisplay::aml_probe_resolutions(std::vector<RESOLUTION_INFO> &resolution
   {
     CSysfsPath user_dcapfile_3d{CSpecialProtocol::TranslatePath("special://home/userdata/disp_cap_3d")};
     if (!user_dcapfile_3d.Exists())
-    {
-      CSysfsPath dcapfile3d{"/sys/class/amhdmitx/amhdmitx0/disp_cap_3d"};
-      if (dcapfile3d.Exists())
-      {
-        addstr = dcapfile3d.Get<std::string>().value_or("");
-        valstr += "\n" + addstr;
-      }
-    }
+      valstr += "\n" + m_amlDRMUtils->aml_get_drmDevice_3d_modes();
     else
       valstr += "\n" + user_dcapfile_3d.Get<std::string>().value_or("");
   }
