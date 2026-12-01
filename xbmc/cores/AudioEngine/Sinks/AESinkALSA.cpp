@@ -655,6 +655,7 @@ void CAESinkALSA::aml_configure_simple_control(std::string &device, const enum I
                 switch (codec) {
                   case TRUEHD:
                   case _DTS_HD_MA:
+                  case MULTI_CHANNEL_LPCM:
                     spdif_id = HDMITX_SRC_TDM_B;
                     break;
                   default:
