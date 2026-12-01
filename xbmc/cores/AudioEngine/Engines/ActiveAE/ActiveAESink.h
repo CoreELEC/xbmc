@@ -173,6 +173,7 @@ protected:
   bool m_silenceFiller{false};
   //! \brief Armed when a stream is held for a format change, dropped by the next content.
   bool m_fillerArmed{false};
+  bool m_audioWritten{false};
   bool m_streamNoise;
 };
 
