@@ -941,7 +941,9 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
                   diCompensation / (DVD_TIME_BASE / 1000), DI_PIPELINE_FIELDS, m_fFrameRate);
       }
 
-      msg.timestamp = hasTimestamp ? (pts + m_renderManager.GetDelay() * 1000 + diCompensation) : DVD_NOPTS_VALUE;
+      msg.timestamp = hasTimestamp
+                          ? (m_picture.pts + m_renderManager.GetDelay() * 1000 + diCompensation)
+                          : DVD_NOPTS_VALUE;
       m_messageParent.Put(std::make_shared<CDVDMsgType<SStartMsg>>(CDVDMsg::PLAYER_STARTED, msg));
     }
 
