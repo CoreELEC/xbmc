@@ -646,6 +646,7 @@ void CAESinkALSA::aml_configure_simple_control(std::string &device, const enum I
           AEDeviceType devType = AEDeviceTypeFromName(device);
           enum spdif_id spdif_id = HDMITX_SRC_NUM;
           int soc_id = aml_get_cpufamily_id();
+          bool is_surround71 = device.substr(0, device.find(':')) == "surround71";
 
           switch (devType) {
             case AE_DEVTYPE_HDMI:
@@ -656,6 +657,9 @@ void CAESinkALSA::aml_configure_simple_control(std::string &device, const enum I
                   case TRUEHD:
                   case _DTS_HD_MA:
                     spdif_id = HDMITX_SRC_TDM_B;
+                    break;
+                  case MULTI_CHANNEL_LPCM:
+                    spdif_id = is_surround71 ? HDMITX_SRC_TDM_B : HDMITX_SRC_SPDIF_B;
                     break;
                   default:
                     spdif_id = HDMITX_SRC_SPDIF_B;
@@ -668,6 +672,9 @@ void CAESinkALSA::aml_configure_simple_control(std::string &device, const enum I
                   case TRUEHD:
                   case _DTS_HD_MA:
                     spdif_id = HDMITX_SRC_TDM_C;
+                    break;
+                  case MULTI_CHANNEL_LPCM:
+                    spdif_id = is_surround71 ? HDMITX_SRC_TDM_C : HDMITX_SRC_SPDIF_B;
                     break;
                   default:
                     spdif_id = HDMITX_SRC_SPDIF_B;
