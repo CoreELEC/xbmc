@@ -306,7 +306,10 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
           ReturnBuffers();
           // Only discards device audio when asked to, as on a stream flush or pause.
           if (m_sink && *reinterpret_cast<const bool*>(msg->data))
+          {
             m_sink->Flush();
+            m_audioWritten = false;
+          }
           // the engine keeps counting what the device still plays
           if (m_stats)
             ReportDelay();
@@ -443,6 +446,7 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
         {
         case CSinkDataProtocol::DRAIN:
           m_sink->Drain();
+          m_audioWritten = false;
           msg->Reply(CSinkDataProtocol::ACC);
           m_state = S_TOP_CONFIGURED_IDLE;
           m_extTimeout = 10s;
@@ -452,6 +456,7 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
           unsigned int delay;
           samples = *((CSampleBuffer**)msg->data);
           delay = OutputSamples(samples);
+          m_audioWritten = true;
           msg->Reply(CSinkDataProtocol::RETURNSAMPLE, &samples, sizeof(CSampleBuffer*));
           if (m_extError)
           {
@@ -574,6 +579,7 @@ void CActiveAESink::StateMachine(int signal, Protocol *port, Message *msg)
           else
           {
             m_sink->Drain();
+            m_audioWritten = false;
             m_state = S_TOP_CONFIGURED_IDLE;
             if (m_extAppFocused)
               m_extTimeout = 10s;
@@ -968,6 +974,7 @@ void CActiveAESink::OpenSink()
   CLog::LogF(LOGINFO, "initialize sink");
 
   CloseSink();
+  m_audioWritten = false;
 
   // get the display name of the device
   GetDeviceFriendlyName(dev.name);
@@ -1071,7 +1078,8 @@ void CActiveAESink::CloseSink(const bool drain)
   if (!m_sink)
     return;
 
-  if (drain)
+  // drain only while the device may hold audio the engine still wants played
+  if (drain && m_audioWritten)
     m_sink->Drain();
 
   m_sink->Deinitialize();
