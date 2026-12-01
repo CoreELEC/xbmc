@@ -328,7 +328,10 @@ bool CDVDVideoCodecAmlogic::Open(CDVDStreamInfo &hints, CDVDCodecOptions &option
       break;
     case AV_CODEC_ID_HEVC:
       if (aml_support_hevc()) {
-        if (!aml_support_hevc_8k4k() && ((m_hints.width > 4096) || (m_hints.height > 2176)))
+        if (!aml_support_hevc_8k4k() && ((m_hints.width > 4096) || (m_hints.height > 2176)) &&
+            !(aml_support_hevc_oversize_dw() && m_hints.width <= 8192 && m_hints.height <= 4608 &&
+              m_hints.width * m_hints.height > 4096 * 2304 &&
+              m_hints.width * m_hints.height <= 2 * 4096 * 2304))
         {
           CLog::Log(LOGDEBUG, "{}::{} - 8K HEVC hardward decoder is not supported on current platform", __MODULE_NAME__, __FUNCTION__);
           goto FAIL;

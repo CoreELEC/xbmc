@@ -140,6 +140,16 @@ bool aml_support_hevc_8k4k()
   return (has_hevc_8k4k == 1);
 }
 
+bool aml_support_hevc_oversize_dw()
+{
+  static int has_hevc_oversize_dw = -1;
+
+  if (has_hevc_oversize_dw == -1)
+    has_hevc_oversize_dw = aml_support_vcodec_profile("\\bhevc_oversize_dw\\b");
+
+  return (has_hevc_oversize_dw == 1);
+}
+
 bool aml_support_hevc_10bit()
 {
   static int has_hevc_10bit = -1;
