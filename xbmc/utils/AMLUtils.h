@@ -59,6 +59,7 @@ std::string aml_get_cpufamily_name(int cpuid = -1);
 bool aml_support_hevc();
 bool aml_support_hevc_4k2k();
 bool aml_support_hevc_8k4k();
+bool aml_support_hevc_oversize_dw();
 bool aml_support_hevc_10bit();
 bool aml_support_h266();
 bool aml_support_h264mvc();
