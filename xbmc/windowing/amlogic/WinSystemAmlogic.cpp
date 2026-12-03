@@ -229,7 +229,17 @@ void CWinSystemAmlogic::HotplugEvent()
   RefreshResolutions();
   CDisplaySettings::GetInstance().ApplyCalibrations();
 
-  if (!preferred_mode.empty())
+  const std::string screen_mode = CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(
+    CSettings::SETTING_VIDEOSCREEN_SCREENMODE);
+
+  if (screen_mode != "DESKTOP")
+  {
+    res = CDisplaySettings::GetInstance().GetDisplayResolution();
+
+    CLog::Log(LOGDEBUG, "CWinSystemAmlogic - HotplugEvent, gui mode: {}, display mode: {}",
+      screen_mode, CDisplaySettings::GetInstance().GetResolutionInfo(res).strId);
+  }
+  else if (!preferred_mode.empty())
   {
     for (size_t resolution = RES_DESKTOP; resolution < CDisplaySettings::GetInstance().ResolutionInfoSize(); resolution++)
     {
