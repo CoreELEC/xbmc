@@ -356,6 +356,11 @@ double CAudioSinkAE::GetClockSpeed()
     return 1.0;
 }
 
+bool CAudioSinkAE::IsClockPaused()
+{
+  return m_pClock && m_pClock->IsPaused();
+}
+
 CAEStreamInfo::DataType CAudioSinkAE::GetPassthroughStreamType(AVCodecID codecId,
                                                                int samplerate,
                                                                int profile)

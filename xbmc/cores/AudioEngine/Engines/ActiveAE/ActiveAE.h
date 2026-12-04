@@ -329,6 +329,7 @@ protected:
   AEAudioFormat GetInputFormat(AEAudioFormat *desiredFmt = NULL);
   CActiveAEStream* CreateStream(MsgStreamNew *streamMsg);
   void DiscardStream(CActiveAEStream *stream);
+  void EndDisplayLoss();
   void SFlushStream(CActiveAEStream *stream);
   void FlushEngine(bool discardOutput = false);
   void ClearDiscardedBuffers();
@@ -363,6 +364,7 @@ protected:
   bool m_extDeferData;
   std::queue<time_t> m_extLastDeviceChange;
   bool m_extSuspended = false;
+  bool m_displayLost{false};
   bool m_isWinSysReg = false;
 
   enum
