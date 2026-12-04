@@ -502,7 +502,12 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
         case CActiveAEControlProtocol::KEEPCONFIG:
           m_extKeepConfig = std::chrono::milliseconds(*reinterpret_cast<unsigned int*>(msg->data));
           return;
+        case CActiveAEControlProtocol::DISPLAYLOST:
+          m_displayLost = true;
+          msg->Reply(CActiveAEControlProtocol::ACC);
+          return;
         case CActiveAEControlProtocol::DISPLAYRESET:
+          m_displayLost = false;
           return;
         case CActiveAEControlProtocol::APPFOCUSED:
           m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::APPFOCUSED, msg->data, sizeof(bool));
@@ -815,8 +820,11 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
             m_state = AE_TOP_CONFIGURED_SUSPEND;
             m_extDeferData = true;
           }
-          msg->Reply(CActiveAEControlProtocol::ACC);
-          return;
+          break;
+        case CActiveAEControlProtocol::DISPLAYRESET:
+          m_state = AE_TOP_CONFIGURED_PLAY;
+          m_extTimeout = 0ms;
+          break;
         case CActiveAEControlProtocol::DEVICECHANGE:
           time_t now;
           time(&now);
@@ -1085,6 +1093,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
         switch (signal)
         {
         case CActiveAEControlProtocol::DISPLAYRESET:
+          m_displayLost = false;
           if (m_extSuspended)
             return;
           CLog::Log(LOGDEBUG,"CActiveAE - display reset event");
@@ -2257,6 +2266,19 @@ void CActiveAE::UnconfigureSink()
 bool CActiveAE::RunStages()
 {
   bool busy = false;
+  auto stopped = [this](CActiveAEStream* stream)
+  {
+    if (stream->m_paused)
+      return true;
+    if (stream->m_drain)
+      return false;
+    if (!m_displayLost || !stream->m_pClock || !stream->m_pClock->IsClockHeld())
+      return false;
+
+    // the sync restarts once the player's clock runs again
+    stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+    return true;
+  };
 
   // serve input streams
   std::list<CActiveAEStream*>::iterator it;
@@ -2270,7 +2292,7 @@ bool CActiveAE::RunStages()
           CActiveAEStream::RatioForSpeed((*it)->GetForwardClockSpeed(), 0.0),
           m_settings.atempoThreshold);
 
-    if ((*it)->m_processingBuffers && !(*it)->m_paused)
+    if ((*it)->m_processingBuffers && !stopped(*it))
       busy = (*it)->m_processingBuffers->ProcessBuffers();
 
     if ((*it)->m_streamIsBuffering &&
@@ -2351,11 +2373,19 @@ bool CActiveAE::RunStages()
       if ((*it)->m_paused && (*it)->m_started && m_settings.lowLatencyMode)
         m_targetBufferLevel = m_initialTargetBufferLevel;
 
-      if ((*it)->m_paused || !(*it)->m_started || !(*it)->m_processingBuffers || !(*it)->m_pClock)
+      if (!(*it)->m_started || !(*it)->m_processingBuffers || !(*it)->m_pClock || stopped(*it))
         continue;
 
       if ((*it)->m_processingBuffers->m_outputSamples.empty())
         continue;
+
+      // a start sync measures only against a running clock
+      if ((*it)->m_syncState != CAESyncInfo::SYNC_INSYNC && !(*it)->m_drain &&
+          (*it)->m_pClock->IsClockPaused())
+      {
+        (*it)->m_syncError.Flush(100ms);
+        continue;
+      }
 
       CSampleBuffer *buf = (*it)->m_processingBuffers->m_outputSamples.front();
       if (buf->timestamp)
@@ -2421,7 +2451,7 @@ bool CActiveAE::RunStages()
       bool allStreamsReady = true;
       for (it = m_streams.begin(); it != m_streams.end(); ++it)
       {
-        if ((*it)->m_paused || !(*it)->m_started || !(*it)->m_processingBuffers)
+        if (stopped(*it) || !(*it)->m_started || !(*it)->m_processingBuffers)
           continue;
 
         if ((*it)->m_processingBuffers->m_outputSamples.empty())
@@ -2431,7 +2461,7 @@ bool CActiveAE::RunStages()
       bool needClamp = false;
       for (it = m_streams.begin(); it != m_streams.end() && allStreamsReady; ++it)
       {
-        if ((*it)->m_paused || !(*it)->m_processingBuffers)
+        if (stopped(*it) || !(*it)->m_processingBuffers)
           continue;
 
         if (!(*it)->m_processingBuffers->m_outputSamples.empty())
@@ -2743,7 +2773,7 @@ bool CActiveAE::RunStages()
       CSampleBuffer *buffer;
       for (it = m_streams.begin(); it != m_streams.end(); ++it)
       {
-        if (!(*it)->m_processingBuffers->m_outputSamples.empty() && !(*it)->m_paused)
+        if (!(*it)->m_processingBuffers->m_outputSamples.empty() && !stopped(*it))
         {
           (*it)->m_started = true;
           buffer = SyncStream(*it);

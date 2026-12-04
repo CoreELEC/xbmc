@@ -66,6 +66,8 @@ public:
 
   double GetClock() override;
   double GetClockSpeed() override;
+  bool IsClockPaused() override;
+  bool IsClockHeld() override;
 
   CAEStreamInfo::DataType GetPassthroughStreamType(AVCodecID codecId, int samplerate, int profile);
 
