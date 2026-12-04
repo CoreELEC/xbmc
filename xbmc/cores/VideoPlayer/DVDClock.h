@@ -55,6 +55,8 @@ public:
 
   void Pause(bool pause);
   bool IsPaused() const;
+  //! Whether Pause() holds the clock
+  bool IsHeld() const;
   void Advance(double time);
 
 protected:
