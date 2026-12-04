@@ -118,6 +118,12 @@ bool CDVDClock::IsPaused() const
   return m_pauseClock != 0;
 }
 
+bool CDVDClock::IsHeld() const
+{
+  std::unique_lock lock(m_critSection);
+  return m_paused;
+}
+
 void CDVDClock::Advance(double time)
 {
   std::unique_lock lock(m_critSection);

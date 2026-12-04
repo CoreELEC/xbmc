@@ -26,6 +26,10 @@ public:
   virtual ~IAEClockCallback() = default;
   virtual double GetClock() = 0;
   virtual double GetClockSpeed() { return 1.0; }
+  //! Whether the player's clock is paused, as at a pause or a display loss
+  virtual bool IsClockPaused() { return false; }
+  //! Whether the player holds its clock while the display is lost
+  virtual bool IsClockHeld() { return false; }
 };
 
 class CAESyncInfo
