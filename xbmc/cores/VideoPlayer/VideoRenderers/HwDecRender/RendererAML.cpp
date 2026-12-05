@@ -233,17 +233,23 @@ bool CRendererAML::Flush(bool saveBuffers)
   return saveBuffers;
 };
 
-std::shared_ptr<CAMLCodec> CRendererAML::QueueFrame(int index, bool setVideoRect)
+std::shared_ptr<CAMLCodec> CRendererAML::QueueFrame(int index, bool setVideoRect, bool* drop)
 {
   CAMLVideoBuffer *amli = dynamic_cast<CAMLVideoBuffer *>(m_buffers[index].videoBuffer);
   if(amli && amli->m_amlCodec)
   {
     uint64_t pts = amli->m_omxPts;
+    const bool newDecoder = m_prevCodec.lock() != amli->m_amlCodec;
     if (pts != m_prevVPts)
     {
-      amli->m_amlCodec->ReleaseFrame(amli->m_bufferIndex);
+      const bool dropFrame = newDecoder && amli->m_amlCodec->IsRealtimeStream();
+      if (drop)
+        *drop = dropFrame;
+
+      amli->m_amlCodec->ReleaseFrame(amli->m_bufferIndex, dropFrame);
       if (setVideoRect)
         amli->m_amlCodec->SetVideoRect(m_sourceRect, m_destRect);
+      m_prevCodec = amli->m_amlCodec;
       std::shared_ptr<CAMLCodec> codec = std::move(amli->m_amlCodec); //Mark frame as processed
       m_prevVPts = pts;
       return codec;
@@ -322,13 +328,19 @@ void CRendererAML::WakeVsyncPresent()
 
 bool CRendererAML::PresentFrame(int index)
 {
-  std::shared_ptr<CAMLCodec> codec = QueueFrame(index, false);
+  // the first frame of a new decoder is queued as a drop on live stream and never shows
+  bool drop = false;
+  std::shared_ptr<CAMLCodec> codec = QueueFrame(index, false, &drop);
   if (!codec)
     return false;
 
   // a vsync that fired during this step must not wake the next one: hold, never double.
-  CAMLCodec::ConsumeVsyncFlag();
-  CAMLCodec::NotePresented();
+  // A drop never shows, so it does not occupy the next vsync.
+  if (!drop)
+  {
+    CAMLCodec::ConsumeVsyncFlag();
+    CAMLCodec::NotePresented();
+  }
 
   std::lock_guard<std::mutex> lock(m_pendingGeometryLock);
   m_pendingGeometry.swap(codec);
