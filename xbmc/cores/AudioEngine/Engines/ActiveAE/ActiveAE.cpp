@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <mutex>
 
@@ -85,29 +86,35 @@ bool IsPreferredDeviceAvailable(const AESinkDevice& configured, const AESinkDevi
 void CEngineStats::Reset(unsigned int sampleRate, bool pcm)
 {
   std::unique_lock lock(m_lock);
-  m_sinkDelay.SetDelay(0.0);
   m_sinkSampleRate = sampleRate;
   m_bufferedSamples = 0;
+  m_bufferedPauseMs = 0;
   m_suspended = false;
   m_pcmOutput = pcm;
 }
 
-void CEngineStats::UpdateSinkDelay(const AEDelayStatus& status, int samples)
+void CEngineStats::UpdateSinkDelay(const AEDelayStatus& status, int samples, int pauseMs)
 {
   std::unique_lock lock(m_lock);
   m_sinkDelay = status;
-  if (samples > m_bufferedSamples)
+  if (samples > 0 || pauseMs > 0)
+    m_sinkReports++;
+  if (samples > m_bufferedSamples || pauseMs > m_bufferedPauseMs)
   {
     CLog::Log(LOGERROR, "CEngineStats::UpdateSinkDelay - inconsistency in buffer time");
   }
   else
+  {
     m_bufferedSamples -= samples;
+    m_bufferedPauseMs -= pauseMs;
+  }
 }
 
-void CEngineStats::AddSamples(int samples, const std::list<CActiveAEStream*>& streams)
+void CEngineStats::AddSamples(int samples, const std::list<CActiveAEStream*>& streams, int pauseMs)
 {
   std::unique_lock lock(m_lock);
   m_bufferedSamples += samples;
+  m_bufferedPauseMs += pauseMs;
 
   for (auto stream : streams)
   {
@@ -123,7 +130,13 @@ void CEngineStats::GetDelay(AEDelayStatus& status)
     status.delay += static_cast<double>(m_bufferedSamples) / m_sinkSampleRate;
   else
     status.delay +=
-        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000;
+        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000 +
+        static_cast<double>(m_bufferedPauseMs) / 1000;
+}
+
+unsigned int CEngineStats::GetSinkReports()
+{
+  return m_sinkReports;
 }
 
 void CEngineStats::AddStream(unsigned int streamid)
@@ -157,7 +170,10 @@ void CEngineStats::UpdateStream(CActiveAEStream *stream)
     if (str.m_streamId == stream->m_id)
     {
       float delay = 0;
-      str.m_syncState = stream->m_syncState;
+      // a stream paused by its player is not in sync before the engine restarted its sync
+      if (!str.m_syncPaused)
+        str.m_syncState = stream->m_syncState;
+      str.m_syncErrorHandedOver = stream->m_lateStartHandedOver;
       str.m_syncError = stream->m_syncError.GetLastError(str.m_errorTime);
       if (stream->m_processingBuffers)
       {
@@ -175,7 +191,7 @@ void CEngineStats::UpdateStream(CActiveAEStream *stream)
       {
         if (m_pcmOutput)
           delay += (float)(*itBuf)->pkt->nb_samples / (*itBuf)->pkt->config.sample_rate;
-        else
+        else if ((*itBuf)->pkt->nb_samples > 0)
           delay += static_cast<float>(m_sinkFormat.m_streamInfo.GetDuration() / 1000.0);
       }
       str.m_bufferedTime = static_cast<double>(delay);
@@ -183,6 +199,35 @@ void CEngineStats::UpdateStream(CActiveAEStream *stream)
       break;
     }
   }
+}
+
+void CEngineStats::PauseStream(CActiveAEStream* stream)
+{
+  std::unique_lock lock(m_lock);
+  for (auto& str : m_streamStats)
+  {
+    if (str.m_streamId == stream->m_id)
+    {
+      str.m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+      str.m_syncPaused = true;
+      return;
+    }
+  }
+}
+
+bool CEngineStats::TakeSyncPaused(CActiveAEStream* stream)
+{
+  std::unique_lock lock(m_lock);
+  for (auto& str : m_streamStats)
+  {
+    if (str.m_streamId == stream->m_id)
+    {
+      const bool paused = str.m_syncPaused;
+      str.m_syncPaused = false;
+      return paused;
+    }
+  }
+  return false;
 }
 
 // this is used to sync a/v so we need to add sink latency here
@@ -195,7 +240,8 @@ void CEngineStats::GetDelay(AEDelayStatus& status, CActiveAEStream *stream)
     status.delay += static_cast<double>(m_bufferedSamples) / m_sinkSampleRate;
   else
     status.delay +=
-        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000;
+        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000 +
+        static_cast<double>(m_bufferedPauseMs) / 1000;
 
   for (auto &str : m_streamStats)
   {
@@ -219,7 +265,8 @@ void CEngineStats::GetSyncInfo(CAESyncInfo& info, CActiveAEStream *stream)
     status.delay += static_cast<double>(m_bufferedSamples) / m_sinkSampleRate;
   else
     status.delay +=
-        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000;
+        static_cast<double>(m_bufferedSamples) * m_sinkFormat.m_streamInfo.GetDuration() / 1000 +
+        static_cast<double>(m_bufferedPauseMs) / 1000;
 
   status.delay += static_cast<double>(m_sinkLatency);
 
@@ -234,10 +281,27 @@ void CEngineStats::GetSyncInfo(CAESyncInfo& info, CActiveAEStream *stream)
       info.error = str.m_syncError;
       info.errortime = str.m_errorTime;
       info.state = str.m_syncState;
+      info.syncErrorHandedOver = str.m_syncErrorHandedOver;
       info.rr = str.m_resampleRatio;
+      str.m_handoverRead = str.m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC &&
+                           str.m_syncErrorHandedOver && str.m_errorTimeTaken != str.m_errorTime;
+      str.m_errorTimeTaken = str.m_errorTime;
       return;
     }
   }
+}
+
+bool CEngineStats::IsSyncErrorApplied(CActiveAEStream* stream)
+{
+  std::unique_lock lock(m_lock);
+  for (const auto& str : m_streamStats)
+  {
+    if (str.m_streamId == stream->m_id)
+      return !str.m_handoverRead &&
+             (str.m_syncState != CAESyncInfo::AESyncState::SYNC_INSYNC ||
+              !str.m_syncErrorHandedOver || str.m_errorTimeTaken == str.m_errorTime);
+  }
+  return true;
 }
 
 float CEngineStats::GetCacheTime(CActiveAEStream *stream)
@@ -275,7 +339,8 @@ float CEngineStats::GetWaterLevel()
     return static_cast<float>(m_bufferedSamples) / m_sinkSampleRate;
   else
     return static_cast<float>(static_cast<double>(m_bufferedSamples) *
-                              m_sinkFormat.m_streamInfo.GetDuration() / 1000.0);
+                                  m_sinkFormat.m_streamInfo.GetDuration() / 1000.0 +
+                              static_cast<double>(m_bufferedPauseMs) / 1000.0);
 }
 
 void CEngineStats::SetSuspended(bool state)
@@ -404,7 +469,12 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
         case CActiveAEControlProtocol::KEEPCONFIG:
           m_extKeepConfig = std::chrono::milliseconds(*reinterpret_cast<unsigned int*>(msg->data));
           return;
+        case CActiveAEControlProtocol::DISPLAYLOST:
+          m_displayLost = true;
+          msg->Reply(CActiveAEControlProtocol::ACC);
+          return;
         case CActiveAEControlProtocol::DISPLAYRESET:
+          EndDisplayLoss();
           return;
         case CActiveAEControlProtocol::APPFOCUSED:
           m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::APPFOCUSED, msg->data, sizeof(bool));
@@ -434,6 +504,18 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           }
           ConfigureLowLatency();
           return;
+        case CActiveAEControlProtocol::RESUMESTREAM:
+        {
+          // a resume dropped while not configured still ends the player's pause
+          CActiveAEStream* stream = *reinterpret_cast<CActiveAEStream**>(msg->data);
+          if (m_stats.TakeSyncPaused(stream) || stream->m_paused)
+          {
+            stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+            stream->m_lateStartHandedOver = false;
+          }
+          stream->m_paused = false;
+          break;
+        }
         default:
           break;
         }
@@ -700,8 +782,11 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
             m_state = AE_TOP_CONFIGURED_SUSPEND;
             m_extDeferData = true;
           }
-          msg->Reply(CActiveAEControlProtocol::ACC);
-          return;
+          break;
+        case CActiveAEControlProtocol::DISPLAYRESET:
+          m_state = AE_TOP_CONFIGURED_PLAY;
+          m_extTimeout = 0ms;
+          break;
         case CActiveAEControlProtocol::DEVICECHANGE:
           time_t now;
           time(&now);
@@ -764,8 +849,11 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           return;
         case CActiveAEControlProtocol::RESUMESTREAM:
           stream = *(CActiveAEStream**)msg->data;
-          if (stream->m_paused)
+          if (m_stats.TakeSyncPaused(stream) || stream->m_paused)
+          {
             stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+            stream->m_lateStartHandedOver = false;
+          }
           stream->m_paused = false;
           streaming = true;
           m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMING, &streaming, sizeof(bool));
@@ -944,6 +1032,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
         switch (signal)
         {
         case CActiveAEControlProtocol::DISPLAYRESET:
+          EndDisplayLoss();
           if (m_extSuspended)
             return;
           CLog::Log(LOGDEBUG,"CActiveAE - display reset event");
@@ -1022,6 +1111,8 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
         case CActiveAEControlProtocol::RESUMESTREAM:
           CActiveAEStream *stream;
           stream = *(CActiveAEStream**)msg->data;
+          if (m_stats.TakeSyncPaused(stream) || stream->m_paused)
+            stream->m_lateStartHandedOver = false;
           stream->m_paused = false;
           stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
           m_state = AE_TOP_CONFIGURED_PLAY;
@@ -1449,6 +1540,7 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
         m_discardBufferPools.push_back((*it)->m_processingBuffers->GetResampleBuffers());
         m_discardBufferPools.push_back((*it)->m_processingBuffers->GetAtempoBuffers());
         (*it)->m_processingBuffers.reset();
+        (*it)->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
       }
       if (!(*it)->m_processingBuffers)
       {
@@ -1628,6 +1720,19 @@ void CActiveAE::DiscardStream(CActiveAEStream *stream)
   ClearDiscardedBuffers();
 }
 
+void CActiveAE::EndDisplayLoss()
+{
+  if (!m_displayLost)
+    return;
+
+  m_displayLost = false;
+  for (auto* stream : m_streams)
+  {
+    if (stream->m_pClock)
+      stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+  }
+}
+
 void CActiveAE::SFlushStream(CActiveAEStream *stream)
 {
   while (!stream->m_processingSamples.empty())
@@ -1638,8 +1743,11 @@ void CActiveAE::SFlushStream(CActiveAEStream *stream)
   stream->m_processingBuffers->Flush();
   stream->m_streamPort->Purge();
   stream->m_bufferedTime = 0.0;
+  m_stats.TakeSyncPaused(stream);
   stream->m_paused = false;
   stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+  stream->m_lateStartHandedOver = false;
+  stream->m_seekStart = false;
   stream->m_syncError.Flush();
   stream->ResetFreeBuffers();
 
@@ -1954,6 +2062,13 @@ bool CActiveAE::InitSink()
   config.stats = &m_stats;
   config.device = (m_sinkRequestFormat.m_dataFormat == AE_FMT_RAW) ? &m_settings.passthroughdevice :
                                                                      &m_settings.device;
+  config.streaming = !m_streams.empty();
+  config.fill = config.streaming;
+  for (const auto* stream : m_streams)
+  {
+    if (!stream->m_paused && stream->m_processingBuffers && stream->m_processingBuffers->HasWork())
+      config.fill = false;
+  }
 
   // send message to sink
   m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::SETNOISETYPE, &m_settings.streamNoise, sizeof(bool));
@@ -2064,12 +2179,17 @@ void CActiveAE::UnconfigureSink()
 bool CActiveAE::RunStages()
 {
   bool busy = false;
+  auto stopped = [this](const CActiveAEStream* stream)
+  {
+    return stream->m_paused || (m_displayLost && stream->m_pClock && !stream->m_freed &&
+                                stream->m_pClock->IsClockPaused());
+  };
 
   // serve input streams
   std::list<CActiveAEStream*>::iterator it;
   for (it = m_streams.begin(); it != m_streams.end(); ++it)
   {
-    if ((*it)->m_processingBuffers && !(*it)->m_paused)
+    if ((*it)->m_processingBuffers && !stopped(*it))
       busy = (*it)->m_processingBuffers->ProcessBuffers();
 
     if ((*it)->m_streamIsBuffering &&
@@ -2128,11 +2248,6 @@ bool CActiveAE::RunStages()
     }
   }
 
-  // TrueHD is very jumpy, meaning the frames don't come in equidistantly. They are only smoothed
-  // at the end when the IEC packing happens. Therefore adjust earlier.
-  const bool isTrueHDPassthrough =
-      (m_mode == MODE_RAW && m_sinkFormat.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD);
-
   if (m_settings.lowLatencyMode)
   {
     // m_targetBufferLevel grows progressively from ~20ms (virtual zero buffer and zero latency)
@@ -2145,7 +2260,7 @@ bool CActiveAE::RunStages()
   // The buffer level "GetWaterLevel()" always tries to follow m_targetBufferLevel because when it
   // is lower, audio samples are added, and when it is higher, audio samples stop being added
   // and the level goes down.
-  if ((m_stats.GetWaterLevel() < m_targetBufferLevel || isTrueHDPassthrough) &&
+  if (m_stats.GetWaterLevel() < m_targetBufferLevel &&
       (m_mode != MODE_TRANSCODE || (m_encoderBuffers && !m_encoderBuffers->m_freeSamples.empty())))
   {
     // calculate sync error
@@ -2155,27 +2270,34 @@ bool CActiveAE::RunStages()
       if ((*it)->m_paused && (*it)->m_started && m_settings.lowLatencyMode)
         m_targetBufferLevel = m_initialTargetBufferLevel;
 
-      if ((*it)->m_paused || !(*it)->m_started || !(*it)->m_processingBuffers || !(*it)->m_pClock)
+      if (!(*it)->m_started || !(*it)->m_processingBuffers || !(*it)->m_pClock || (*it)->m_freed ||
+          stopped(*it))
         continue;
 
       if ((*it)->m_processingBuffers->m_outputSamples.empty())
         continue;
+
+      // a start sync measures only against a running clock, and the silence an idle sink writes
+      // ahead of a start counts from its next buffer report
+      if ((*it)->m_syncState != CAESyncInfo::SYNC_INSYNC &&
+          ((*it)->m_pClock->IsClockPaused() ||
+           m_stats.GetSinkReports() == (*it)->m_syncSinkReports))
+      {
+        (*it)->m_syncError.Flush(100ms);
+        continue;
+      }
 
       CSampleBuffer *buf = (*it)->m_processingBuffers->m_outputSamples.front();
       if (buf->timestamp)
       {
         AEDelayStatus status;
         m_stats.GetDelay(status);
-        double pts = buf->timestamp - (buf->pkt_start_offset * 1000 / buf->pkt->config.sample_rate);
+        double pts =
+            buf->timestamp - (buf->pkt_start_offset * 1000.0 / buf->pkt->config.sample_rate);
         double delay = status.GetDelay() * 1000;
         double playingPts = pts - delay;
         double maxError = ((*it)->m_syncState == CAESyncInfo::SYNC_INSYNC) ? 1000 : 5000;
         double error = playingPts - (*it)->m_pClock->GetClock();
-
-        // underestimate error for TrueHD passthrough
-        // oscillations should be less than frametime 40ms to avoid unnecessary a/v sync corrections
-        if (isTrueHDPassthrough)
-          error *= 0.45;
 
         if (error > maxError)
         {
@@ -2216,7 +2338,7 @@ bool CActiveAE::RunStages()
       bool allStreamsReady = true;
       for (it = m_streams.begin(); it != m_streams.end(); ++it)
       {
-        if ((*it)->m_paused || !(*it)->m_started || !(*it)->m_processingBuffers)
+        if (stopped(*it) || !(*it)->m_started || !(*it)->m_processingBuffers)
           continue;
 
         if ((*it)->m_processingBuffers->m_outputSamples.empty())
@@ -2226,7 +2348,7 @@ bool CActiveAE::RunStages()
       bool needClamp = false;
       for (it = m_streams.begin(); it != m_streams.end() && allStreamsReady; ++it)
       {
-        if ((*it)->m_paused || !(*it)->m_processingBuffers)
+        if (stopped(*it) || !(*it)->m_processingBuffers)
           continue;
 
         if (!(*it)->m_processingBuffers->m_outputSamples.empty())
@@ -2497,7 +2619,8 @@ bool CActiveAE::RunStages()
       // update stats
       if(out)
       {
-        int samples = (m_mode == MODE_TRANSCODE) ? 1 : out->pkt->nb_samples;
+        int samples =
+            (m_mode == MODE_TRANSCODE) ? (out->pkt->nb_samples > 0 ? 1 : 0) : out->pkt->nb_samples;
         m_stats.AddSamples(samples, m_streams);
         m_sinkBuffers->m_inputSamples.push_back(out);
       }
@@ -2509,7 +2632,7 @@ bool CActiveAE::RunStages()
       CSampleBuffer *buffer;
       for (it = m_streams.begin(); it != m_streams.end(); ++it)
       {
-        if (!(*it)->m_processingBuffers->m_outputSamples.empty() && !(*it)->m_paused)
+        if (!(*it)->m_processingBuffers->m_outputSamples.empty() && !stopped(*it))
         {
           (*it)->m_started = true;
           buffer = SyncStream(*it);
@@ -2519,7 +2642,10 @@ bool CActiveAE::RunStages()
             buffer = (*it)->m_processingBuffers->m_outputSamples.front();
             (*it)->m_processingBuffers->m_outputSamples.pop_front();
           }
-          m_stats.AddSamples(1, m_streams);
+          if (buffer->pkt->nb_samples > 0)
+            m_stats.AddSamples(1, m_streams);
+          else
+            m_stats.AddSamples(0, m_streams, buffer->pkt->pause_burst_ms);
           m_sinkBuffers->m_inputSamples.push_back(buffer);
         }
       }
@@ -2562,6 +2688,29 @@ bool CActiveAE::HasWork()
   return false;
 }
 
+int CActiveAE::TakeFramePause(CActiveAEStream* stream, double frame)
+{
+  const double pause = frame + stream->m_pauseBurstCarry;
+  const int pauseMs = static_cast<int>(std::lround(pause));
+  stream->m_pauseBurstCarry = pause - pauseMs;
+  return pauseMs;
+}
+
+void CActiveAE::MuteSamples(CActiveAEStream* stream, CSampleBuffer* buf)
+{
+  if (m_mode == MODE_RAW)
+  {
+    buf->pkt->nb_samples = 0;
+    buf->pkt->pause_burst_ms = TakeFramePause(
+        stream, stream->m_processingBuffers->m_inputFormat.m_streamInfo.GetDuration());
+  }
+  else
+  {
+    for (int i = 0; i < buf->pkt->planes; i++)
+      memset(buf->pkt->data[i], 0, buf->pkt->linesize);
+  }
+}
+
 CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
 {
   CSampleBuffer *ret = NULL;
@@ -2569,24 +2718,81 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   if (!stream->m_pClock)
     return ret;
 
+  // a freed stream reads no clock, and what it holds until the engine discards it is muted
+  if (stream->m_freed)
+  {
+    MuteSamples(stream, stream->m_processingBuffers->m_outputSamples.front());
+    return ret;
+  }
+
   if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_START)
   {
     stream->m_syncState = CAESyncInfo::AESyncState::SYNC_MUTE;
     stream->m_syncError.Flush(100ms);
     stream->m_processingBuffers->SetRR(1.0, m_settings.atempoThreshold);
     stream->m_resampleIntegral = 0;
-    stream->m_lateStartHandedOver = false;
+    stream->m_pauseBurstCarry = 0.0;
+    stream->m_silentSinceSyncStart = true;
+    const bool seekStart{stream->m_pClock->TakeSeekStart()};
+    stream->m_seekStart = m_mode != MODE_RAW && (seekStart || stream->m_seekStart);
+    stream->m_syncSinkReports = m_stats.GetSinkReports();
     CLog::Log(LOGDEBUG,"ActiveAE - start sync of audio stream");
+  }
+
+  // Without resampling, the player moves its clock to the audio once the error exceeds its own
+  // limit, but not below it. Audio starting late is therefore left to the player, as skipping it
+  // would lose the start of the audio. Not in passthrough, which is muted while the error is
+  // measured anyway, so the error is adjusted here.
+  const bool clockFollowsAudio{!stream->m_resampleMode && m_mode != MODE_RAW};
+
+  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
+  {
+    double startError{0.0};
+    if (stream->m_lateStartHandedOver && !stream->m_drain)
+    {
+      // a start measures only after the player applied the error handed to it, which it does at
+      // its next packet before it reads again; one it did not read it drops at the mute
+      if (m_stats.IsSyncErrorApplied(stream))
+      {
+        stream->m_lateStartHandedOver = false;
+        CLog::Log(LOGDEBUG, LOGAUDIO, "ActiveAE::SyncStream - handed over error applied");
+      }
+      stream->m_syncError.Flush(100ms);
+    }
+    else if (m_mode != MODE_RAW && stream->m_syncError.GetSoFar(startError))
+    {
+      // decoded audio is placed at its first measurement, before any of it is heard; a late start
+      // is skipped after a seek, which sets the clock past queued audio on purpose
+      if (clockFollowsAudio && !stream->m_seekStart && startError < 0 &&
+          -startError <= MAX_LATE_START_MS)
+      {
+        stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
+        stream->m_syncError.Flush(1000ms);
+        // Reports the error to the player right away
+        stream->m_syncError.Correction(startError);
+        stream->m_resampleIntegral = 0;
+        stream->m_lateStartHandedOver = true;
+        CLog::Log(LOGDEBUG,
+                  "ActiveAE::SyncStream - start error of {:f}, left to the player's clock",
+                  startError);
+      }
+      else
+      {
+        stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
+        stream->m_lastSyncError = startError;
+        stream->m_syncErrorBooked = true;
+        CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - start error of {:f}, start adjusting",
+                  startError);
+      }
+      stream->m_seekStart = false;
+    }
   }
 
   double error;
   double threshold = 100;
-  // The error measured at the start of a stream is adjusted whatever the clock speed is.
-  double startThreshold = threshold;
   if (stream->m_resampleMode)
   {
     threshold *= 2;
-    startThreshold = threshold;
     if (stream->m_pClock)
     {
       double clockspeed = stream->m_pClock->GetClockSpeed();
@@ -2598,9 +2804,14 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   std::chrono::milliseconds timeout = (stream->m_syncState != CAESyncInfo::AESyncState::SYNC_INSYNC)
                                           ? 100ms
                                           : stream->GetErrorInterval();
-  bool newerror = stream->m_syncError.Get(error, timeout);
+  // an error handed to the player stays reported until the player applied it, also across a start
+  // sync, as the player applies one it read before the start only at its next packet; it drops
+  // one at a pause or flush, and no packet follows a drain to read or apply it
+  const bool handedOver = stream->m_lateStartHandedOver && !stream->m_drain;
+  bool newerror = (!handedOver || m_stats.IsSyncErrorApplied(stream)) &&
+                  stream->m_syncError.Get(error, timeout);
 
-  if (newerror && stream->m_lateStartHandedOver)
+  if (newerror && handedOver)
   {
     // Mostly averaged before the player moved its clock to the late audio, so neither acted upon
     // nor reported.
@@ -2610,70 +2821,40 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} dropped", error);
   }
 
-  // Without resampling, the player moves its clock to the audio once the error exceeds its own
-  // limit, but not below it. Audio starting late is therefore left to the player, as skipping it
-  // would lose the start of the audio. Not in passthrough, which is muted while the error is
-  // measured anyway, so the error is adjusted here.
-  const bool clockFollowsAudio{!stream->m_resampleMode && m_mode != MODE_RAW};
-  const auto keepAudible = [&](double syncError)
-  {
-    return fabs(syncError) <= startThreshold ||
-           (clockFollowsAudio && syncError < 0 && -syncError <= MAX_LATE_START_MS);
-  };
-
   if (newerror && fabs(error) > threshold && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC)
   {
     stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
     stream->m_processingBuffers->SetRR(1.0, m_settings.atempoThreshold);
     stream->m_resampleIntegral = 0;
-    stream->m_lastSyncError = error;
+    // a long average can span a step, so the error to correct is measured anew
+    stream->m_syncErrorBooked = false;
+    stream->m_syncError.SetErrorInterval(100ms);
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} above threshold of {:f}", error,
               threshold);
   }
   else if (newerror && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
   {
-    if (clockFollowsAudio && error < 0 && -error <= MAX_LATE_START_MS)
-    {
-      stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
-      stream->m_syncError.Flush(1000ms);
-      // Reports the error to the player right away
-      stream->m_syncError.Correction(error);
-      stream->m_resampleIntegral = 0;
-      stream->m_lateStartHandedOver = true;
-      CLog::Log(LOGDEBUG,
-                "ActiveAE::SyncStream - average error of {:f}, left to the player's clock", error);
-    }
-    else
-    {
-      stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
-      stream->m_lastSyncError = error;
-      CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error of {:f}, start adjusting", error);
-    }
+    stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
+    stream->m_lastSyncError = error;
+    stream->m_syncErrorBooked = true;
+    CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error of {:f}, start adjusting", error);
+  }
+  else if (newerror && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST &&
+           !stream->m_syncErrorBooked)
+  {
+    stream->m_lastSyncError = error;
+    stream->m_syncErrorBooked = true;
+    CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error of {:f}, start adjusting", error);
   }
 
-  // While the error is averaged, samples that will not be skipped stay audible. Not in passthrough,
-  // where the correction that follows interrupts the bitstream the receiver just locked on to.
-  double errorSoFar{0.0};
-  const bool audible{m_mode != MODE_RAW && stream->m_syncError.GetSoFar(errorSoFar) &&
-                     keepAudible(errorSoFar)};
-  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE && !audible)
+  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
+    MuteSamples(stream, stream->m_processingBuffers->m_outputSamples.front());
+  else if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST &&
+           stream->m_syncErrorBooked)
   {
-    CSampleBuffer *buf = stream->m_processingBuffers->m_outputSamples.front();
-    if (m_mode == MODE_RAW)
-    {
-      buf->pkt->nb_samples = 0;
-      buf->pkt->pause_burst_ms = stream->m_processingBuffers->m_inputFormat.m_streamInfo.GetDuration();
-    }
-    else
-    {
-      for(int i=0; i<buf->pkt->planes; i++)
-      {
-        memset(buf->pkt->data[i], 0, buf->pkt->linesize);
-      }
-    }
-  }
-  else if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST)
-  {
+    // the error measured once when adjusting started, less what was corrected since
+    error = stream->m_lastSyncError;
+    bool corrected = false;
     if (error > 0)
     {
       ret = m_silenceBuffers->GetFreeBuffer();
@@ -2681,7 +2862,8 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
       {
         ret->pkt->nb_samples = 0;
         ret->pkt->pause_burst_ms = 0;
-        int framesToDelay = error / 1000 * ret->pkt->config.sample_rate;
+        int framesToDelay =
+            static_cast<int>(std::lround(error / 1000 * ret->pkt->config.sample_rate));
         if (framesToDelay > ret->pkt->max_nb_samples)
           framesToDelay = ret->pkt->max_nb_samples;
         if (m_mode == MODE_TRANSCODE)
@@ -2695,17 +2877,21 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
         if (m_mode == MODE_RAW)
         {
           ret->pkt->nb_samples = 0;
-          ret->pkt->pause_burst_ms = error;
-          if (error > stream->m_format.m_streamInfo.GetDuration())
-            ret->pkt->pause_burst_ms = stream->m_format.m_streamInfo.GetDuration();
-
+          const double frame = stream->m_format.m_streamInfo.GetDuration();
+          // a pause shorter than a frame only before anything was heard
+          if (stream->m_silentSinceSyncStart)
+            ret->pkt->pause_burst_ms = static_cast<int>(std::lround(std::min(error, frame)));
+          else if (error > frame / 2)
+            ret->pkt->pause_burst_ms = TakeFramePause(stream, frame);
           stream->m_syncError.Correction(-ret->pkt->pause_burst_ms);
-          error -= ret->pkt->pause_burst_ms;
+          error = std::max(error - ret->pkt->pause_burst_ms, 0.0);
         }
         else
         {
-          stream->m_syncError.Correction(-framesToDelay*1000/ret->pkt->config.sample_rate);
-          error -= framesToDelay*1000/ret->pkt->config.sample_rate;
+          const double delayed =
+              static_cast<double>(framesToDelay) * 1000 / ret->pkt->config.sample_rate;
+          stream->m_syncError.Correction(-delayed);
+          error = std::max(error - delayed, 0.0);
           for(int i=0; i<ret->pkt->planes; i++)
           {
             memset(ret->pkt->data[i], 0, ret->pkt->linesize);
@@ -2717,13 +2903,17 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
         {
           ret->Return();
           ret = nullptr;
+          corrected = true;
         }
       }
+      else
+        stream->m_silentSinceSyncStart = false;
     }
     else
     {
       CSampleBuffer *buf = stream->m_processingBuffers->m_outputSamples.front();
-      int framesToSkip = -error / 1000 * buf->pkt->config.sample_rate;
+      int framesToSkip =
+          static_cast<int>(std::lround(-error / 1000 * buf->pkt->config.sample_rate));
       if (framesToSkip > buf->pkt->nb_samples)
         framesToSkip = buf->pkt->nb_samples;
       if (m_mode == MODE_TRANSCODE)
@@ -2735,12 +2925,16 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
       }
       if (m_mode == MODE_RAW)
       {
-        if (-error > stream->m_format.m_streamInfo.GetDuration() / 2)
+        // before anything was heard, the next calls pause for what a skip took too much
+        const double frame = stream->m_format.m_streamInfo.GetDuration();
+        if (stream->m_silentSinceSyncStart ? std::lround(-error) > 0 : -error > frame / 2)
         {
           stream->m_syncError.Correction(stream->m_format.m_streamInfo.GetDuration());
           error += stream->m_format.m_streamInfo.GetDuration();
           buf->pkt->nb_samples = 0;
         }
+        else
+          corrected = true;
       }
       else
       {
@@ -2753,29 +2947,20 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
         buf->pkt->nb_samples -= framesToSkip;
         stream->m_syncError.Correction((double)framesToSkip * 1000 / buf->pkt->config.sample_rate);
         error += (double)framesToSkip * 1000 / buf->pkt->config.sample_rate;
+        corrected = framesToSkip == 0 && buf->pkt->nb_samples > 0;
       }
       CLog::Log(LOGDEBUG, LOGAUDIO, "ActiveAE::SyncStream - skip frames:{:d} error {:.0f}ms", framesToSkip, error);
     }
 
-    if (fabs(error) < 30)
+    stream->m_lastSyncError = error;
+    if (corrected)
     {
-      if (stream->m_lastSyncError > threshold * 2)
-      {
-        stream->m_syncState = CAESyncInfo::AESyncState::SYNC_MUTE;
-        stream->m_syncError.Flush(100ms);
-        CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f}, last average error: {:f}",
-                  error, stream->m_lastSyncError);
-        stream->m_lastSyncError = error;
-      }
-      else
-      {
-        stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
-        stream->m_syncError.Flush(1000ms);
-        stream->m_resampleIntegral = 0;
-        stream->m_processingBuffers->SetRR(1.0, m_settings.atempoThreshold);
-        CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} below threshold of {:f}",
-                  error, 30.0);
-      }
+      stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
+      stream->m_syncError.Flush(1000ms);
+      stream->m_resampleIntegral = 0;
+      stream->m_silentSinceSyncStart = false;
+      stream->m_processingBuffers->SetRR(1.0, m_settings.atempoThreshold);
+      CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - error corrected, {:f} left", error);
     }
 
     return ret;
@@ -3750,6 +3935,7 @@ bool CActiveAE::FreeStream(IAEStream *stream, bool finish)
   MsgStreamFree msg;
   msg.stream = static_cast<CActiveAEStream*>(stream);
   msg.finish = finish;
+  msg.stream->m_freed = true;
 
   Message *reply;
   if (m_dataPort.SendOutMessageSync(CActiveAEDataProtocol::FREESTREAM, &reply, 1s, &msg,
@@ -3785,8 +3971,11 @@ void CActiveAE::PauseStream(CActiveAEStream *stream, bool pause)
 {
   //! @todo pause sink, needs api change
   if (pause)
+  {
+    m_stats.PauseStream(stream);
     m_controlPort.SendOutMessage(CActiveAEControlProtocol::PAUSESTREAM,
                                    &stream, sizeof(CActiveAEStream*));
+  }
   else
     m_controlPort.SendOutMessage(CActiveAEControlProtocol::RESUMESTREAM,
                                    &stream, sizeof(CActiveAEStream*));

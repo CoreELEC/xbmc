@@ -90,6 +90,7 @@ void CAudioSinkAE::Destroy(bool finish)
   m_bPassthrough = false;
   m_bPaused = true;
   m_playingPts = DVD_NOPTS_VALUE;
+  m_syncErrorHandedOver = false;
 }
 
 unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
@@ -107,6 +108,7 @@ unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
     unsigned int newTime = info.errortime;
     if (newTime != m_syncErrorTime)
     {
+      m_syncErrorHandedOver = info.syncErrorHandedOver;
       m_syncErrorTime = info.errortime;
       m_syncError = info.error / 1000 * DVD_TIME_BASE;
       m_resampleRatio = info.rr;
@@ -116,6 +118,7 @@ unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
   {
     m_syncErrorTime = 0;
     m_syncError = 0.0;
+    m_syncErrorHandedOver = false;
   }
 
   // Use wall-clock deadline independent of playback speed (fixes dimensional error
@@ -134,7 +137,7 @@ unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
   do
   {
     IAEStream::ExtData ext;
-    if (offset == 0)
+    if (offset == 0 && audioframe.pts != DVD_NOPTS_VALUE)
     {
       ext.pts = audioframe.pts / DVD_TIME_BASE * 1000;
     }
@@ -160,8 +163,11 @@ unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
     lock.lock();
   } while (!m_bAbort);
 
-  m_playingPts = audioframe.pts + audioframe.duration - GetDelay();
-  m_timeOfPts = m_pClock->GetAbsoluteClock();
+  if (audioframe.pts != DVD_NOPTS_VALUE)
+  {
+    m_playingPts = audioframe.pts + audioframe.duration - GetDelay();
+    m_timeOfPts = m_pClock->GetAbsoluteClock();
+  }
 
   return total - frames;
 }
@@ -194,6 +200,10 @@ void CAudioSinkAE::Pause()
     m_pAudioStream->Pause();
   CLog::Log(LOGDEBUG,"CDVDAudio::Pause - pausing audio stream");
   m_playingPts = DVD_NOPTS_VALUE;
+  // the engine syncs the stream anew on resume
+  m_syncError = 0.0;
+  m_syncErrorTime = 0;
+  m_syncErrorHandedOver = false;
 }
 
 void CAudioSinkAE::Resume()
@@ -228,6 +238,8 @@ void CAudioSinkAE::Flush()
   m_playingPts = DVD_NOPTS_VALUE;
   m_syncError = 0.0;
   m_syncErrorTime = 0;
+  m_syncErrorHandedOver = false;
+  m_seekStart = false;
 }
 
 void CAudioSinkAE::AbortAddPackets()
@@ -311,6 +323,18 @@ void CAudioSinkAE::SetSyncErrorCorrection(double correction)
   m_syncError += correction;
 }
 
+bool CAudioSinkAE::TakeHandedOverSyncError()
+{
+  const bool handedOver{m_syncErrorHandedOver};
+  m_syncErrorHandedOver = false;
+  return handedOver;
+}
+
+void CAudioSinkAE::SetSeekStart(bool seekStart)
+{
+  m_seekStart = seekStart;
+}
+
 double CAudioSinkAE::GetResampleRatio()
 {
   return m_resampleRatio;
@@ -339,6 +363,16 @@ double CAudioSinkAE::GetClockSpeed()
     return m_pClock->GetClockSpeed();
   else
     return 1.0;
+}
+
+bool CAudioSinkAE::IsClockPaused()
+{
+  return m_pClock && m_pClock->IsPaused();
+}
+
+bool CAudioSinkAE::TakeSeekStart()
+{
+  return m_seekStart.exchange(false);
 }
 
 CAEStreamInfo::DataType CAudioSinkAE::GetPassthroughStreamType(AVCodecID codecId,

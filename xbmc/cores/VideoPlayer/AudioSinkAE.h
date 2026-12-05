@@ -47,6 +47,8 @@ public:
   double GetDelay(); // returns the time it takes to play a packet if we add one at this time
   double GetSyncError();
   void SetSyncErrorCorrection(double correction);
+  bool TakeHandedOverSyncError();
+  void SetSeekStart(bool seekStart);
 
   /*!
    * \brief Returns the resample ratio, or 0.0 if unknown/invalid
@@ -60,6 +62,8 @@ public:
 
   double GetClock() override;
   double GetClockSpeed() override;
+  bool IsClockPaused() override;
+  bool TakeSeekStart() override;
 
   CAEStreamInfo::DataType GetPassthroughStreamType(AVCodecID codecId, int samplerate, int profile);
 
@@ -69,6 +73,8 @@ protected:
   double m_timeOfPts;
   double m_syncError;
   unsigned int m_syncErrorTime;
+  bool m_syncErrorHandedOver{false};
+  std::atomic<bool> m_seekStart{false};
   double m_resampleRatio = 0.0; // invalid
   CCriticalSection m_critSection;
 
