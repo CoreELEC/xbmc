@@ -44,8 +44,12 @@ public:
   virtual bool StartVsyncPresent() override;
   virtual void StopVsyncPresent() override;
   virtual bool WaitVsync() override;
+  virtual VsyncPresentWake GetVsyncPresentWake() const override { return m_lastWake; }
   virtual bool PresentFrame(int index) override;
   virtual void WakeVsyncPresent() override;
+  virtual int GetPresentLatency() const override;
+  virtual double GetPresentHold(int index) const override;
+  virtual bool IsProgressiveFrame(int index) const override;
 
   // Feature support
   virtual bool Supports(ESCALINGMETHOD method) const override { return false; };
@@ -75,6 +79,8 @@ private:
   std::atomic<bool> m_vsyncPresent{false};
   //! Vsync thread only: whether its last wake was a real vsync (what the GUI may pace on)
   bool m_lastWakeVsync{false};
+  //! Vsync thread only: the wake that ended its last wait
+  VsyncPresentWake m_lastWake{VsyncPresentWake::STEP};
   //! Codec of the frame last queued from the vsync thread, for the render loop to apply geometry
   std::mutex m_pendingGeometryLock;
   std::shared_ptr<CAMLCodec> m_pendingGeometry;
