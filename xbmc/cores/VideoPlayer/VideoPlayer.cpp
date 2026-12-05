@@ -2639,8 +2639,8 @@ void CVideoPlayer::HandlePlaySpeed()
       m_CurrentAudio.syncState = IDVDStreamPlayer::SYNC_INSYNC;
       m_CurrentAudio.avsync = CCurrentStream::AV_SYNC_NONE;
       m_VideoPlayerAudio->SendMessage(
-          std::make_shared<CDVDMsgType<SResyncMsg>>(CDVDMsg::GENERAL_RESYNC,
-                                                    SResyncMsg{m_clock.GetClock(), false}),
+          std::make_shared<CDVDMsgType<SResyncMsg>>(
+              CDVDMsg::GENERAL_RESYNC, SResyncMsg{m_clock.GetClock(), false, DVD_NOPTS_VALUE}),
           1);
       m_seekStart = false;
     }
@@ -2663,6 +2663,12 @@ void CVideoPlayer::HandlePlaySpeed()
       if (m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_WAITSYNC)
         CLog::Log(LOGDEBUG, "VideoPlayer::Sync - Video - pts: {:.3f}, cache: {:.3f}, totalcache: {:.3f}, packets:{:d} level:{:d}",
                              m_CurrentVideo.starttime / DVD_TIME_BASE, m_CurrentVideo.cachetime / DVD_TIME_BASE, m_CurrentVideo.cachetotal / DVD_TIME_BASE, m_CurrentVideo.packets, m_processInfo->GetLevelVQ());
+
+      // a live stream joined between keyframes carries audio from before the first picture
+      double audioStart{DVD_NOPTS_VALUE};
+      if (m_pInputStream->IsRealtime() && !m_seekStart &&
+          m_CurrentVideo.starttime != DVD_NOPTS_VALUE && m_CurrentVideo.packets > 0)
+        audioStart = m_CurrentVideo.starttime;
 
       if (m_CurrentVideo.starttime != DVD_NOPTS_VALUE && m_CurrentVideo.packets > 0 &&
           m_playSpeed == DVD_PLAYSPEED_PAUSE)
@@ -2707,9 +2713,10 @@ void CVideoPlayer::HandlePlaySpeed()
       m_CurrentVideo.syncState = IDVDStreamPlayer::SYNC_INSYNC;
       m_CurrentVideo.avsync = CCurrentStream::AV_SYNC_NONE;
       m_CurrentVideo.starttimePending = false;
-      m_VideoPlayerAudio->SendMessage(std::make_shared<CDVDMsgType<SResyncMsg>>(
-                                          CDVDMsg::GENERAL_RESYNC, SResyncMsg{clock, m_seekStart}),
-                                      1);
+      m_VideoPlayerAudio->SendMessage(
+          std::make_shared<CDVDMsgType<SResyncMsg>>(CDVDMsg::GENERAL_RESYNC,
+                                                    SResyncMsg{clock, m_seekStart, audioStart}),
+          1);
       m_seekStart = false;
       m_VideoPlayerVideo->SendMessage(
           std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, clock), 1);
