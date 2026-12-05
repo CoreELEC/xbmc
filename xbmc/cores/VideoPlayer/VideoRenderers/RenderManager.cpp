@@ -34,10 +34,17 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <cmath>
 #include <memory>
 #include <mutex>
 
 using namespace std::chrono_literals;
+
+namespace
+{
+// the video start delay the player assumes for a renderer that cannot report its release lead
+constexpr double UNKNOWN_RELEASE_LEAD_MS = 100.0;
+} // namespace
 
 class CRenderManager::CPresentThread : public CThread
 {
@@ -67,6 +74,8 @@ void CRenderManager::CClockSync::Reset()
   m_errCount = 0;
   m_syncOffset = 0;
   m_enabled = false;
+  m_phasePeriod = 0;
+  m_displayPeriod = 0;
 }
 
 CRenderManager::CRenderManager(CDVDClock &clock, IRenderMsg *player) :
@@ -74,6 +83,7 @@ CRenderManager::CRenderManager(CDVDClock &clock, IRenderMsg *player) :
   m_playerPort(player)
 {
   m_render_timeout = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoDecoderTimeout;
+  m_clockSync.Reset();
 }
 
 CRenderManager::~CRenderManager()
@@ -143,6 +153,7 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
         // Clear stale vsync/late-frame state from the old framerate; CheckEnableClockSync() will recalibrate on the next FrameMove on the main thread.
         m_clockSync.Reset();
         m_dvdClock.SetVsyncAdjust(0);
+        m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
         m_lateframes = -1;
       }
       return true;
@@ -184,6 +195,7 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
     m_stateEvent.Reset();
     m_clockSync.Reset();
     m_dvdClock.SetVsyncAdjust(0);
+    m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
     m_pConfigPicture = std::make_unique<VideoPicture>();
     m_pConfigPicture->CopyRef(picture);
 
@@ -256,10 +268,13 @@ bool CRenderManager::Configure()
     m_queued.clear();
     m_discard.clear();
     m_free.clear();
+    m_startSource = -1;
+    m_startShowsAlone = false;
     m_presentsource = -1;
     m_presentsourcePast = -1;
     m_guiPresentSource = -1;
     m_planeSource = -1;
+    m_offTimelineSource = -1;
     for (int i = 0; i < m_QueueSize; i++)
       m_free.push_back(i);
 
@@ -274,9 +289,11 @@ bool CRenderManager::Configure()
     m_renderDebug = false;
     m_clockSync.Reset();
     m_dvdClock.SetVsyncAdjust(0);
+    m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
     m_overlays.Reset();
     OVERLAY::MarkDirty();
     m_overlays.SetStereoMode(m_picture.stereoMode);
+    UpdateLatencyTweak();
 
     m_renderState = STATE_CONFIGURED;
 
@@ -287,7 +304,8 @@ bool CRenderManager::Configure()
 
   m_pConfigPicture.reset();
 
-  m_stateEvent.Set();
+  if (!result)
+    m_stateEvent.Set();
   m_playerPort->VideoParamsChange();
   return result;
 }
@@ -331,13 +349,17 @@ bool CRenderManager::IsPresenting()
 void CRenderManager::FrameMove()
 {
   bool firstFrame = false;
+  UpdateDisplayFps();
   UpdateResolution();
 
   {
     std::unique_lock lock(m_statelock);
 
     if (m_renderState == STATE_UNCONFIGURED)
+    {
+      UpdateDisplayPeriod(m_displayFps);
       return;
+    }
     else if (m_renderState == STATE_CONFIGURING)
     {
       lock.unlock();
@@ -349,8 +371,9 @@ void CRenderManager::FrameMove()
       StopPresentThread();
       if (!Configure())
         return;
-      UpdateLatencyTweak();
       StartPresentThread();
+      // the release lead a waiter reads depends on whether the vsync presenter runs
+      m_stateEvent.Set();
       threadLock.unlock();
       firstFrame = true;
       FrameWait(50ms);
@@ -423,8 +446,12 @@ void CRenderManager::PrepareNextStep()
 void CRenderManager::StartPresentThread()
 {
   if (m_presentThread || !m_pRenderer || !m_pRenderer->StartVsyncPresent())
+  {
+    m_dvdClock.SetVsyncAdjust(0);
     return;
+  }
 
+  m_dvdClock.GetVsyncPhase().SetVsyncPhasePending();
   m_presentThread = std::make_unique<CPresentThread>(*this);
   m_presenting = true;
   m_presentThread->Create();
@@ -439,6 +466,7 @@ void CRenderManager::StopPresentThread()
   m_pRenderer->StopVsyncPresent();
   m_presentThread->StopThread(true);
   m_presentThread.reset();
+  m_dvdClock.SetVsyncAdjust(0);
 }
 
 void CRenderManager::PresentFromVsync()
@@ -451,9 +479,12 @@ void CRenderManager::PresentFromVsync()
   CheckEnableClockSync();
 
   std::unique_lock lock2(m_presentlock);
+  const int planeSource = m_planeSource;
   // by vsync RDMA a frame queued now goes live a vsync after a GUI flip made now
   m_planeSource = m_presentsource;
+  m_releaseClockTaken = false;
   PrepareNextStep();
+  const bool released = m_presentstep == PRESENT_FRAME;
 
   // frames go back to the plane in the order it handed them out, so skipped ones go first
   for (int idx : m_discard)
@@ -464,11 +495,17 @@ void CRenderManager::PresentFromVsync()
 
   if (m_presentstep == PRESENT_FRAME)
   {
+    const bool presented = m_pRenderer->PresentFrame(m_presentsource);
+    if (presented && m_presentsource == m_startSource)
+      m_startShowsAlone = m_pRenderer->IsProgressiveFrame(m_presentsource);
     // no new picture, or nothing shown yet: pair at once
-    if (!m_pRenderer->PresentFrame(m_presentsource) || m_planeSource == -1)
+    if (!presented || m_planeSource == -1)
       m_planeSource = m_presentsource;
     m_presentstep = m_queued.empty() ? PRESENT_IDLE : PRESENT_READY;
   }
+
+  if (m_planeSource != planeSource && m_planeSource >= 0 && m_planeSource != m_offTimelineSource)
+    m_offTimelineSource = -1;
 
   // the render loop still draws the overlays of its frame; WaitForBuffer
   // releases those of a free slot before it is reused
@@ -484,8 +521,65 @@ void CRenderManager::PresentFromVsync()
       ++it;
   }
 
+  // a step is followed by a vsync or a timeout within the liveness bound
+  const CBaseRenderer::VsyncPresentWake wake = m_pRenderer->GetVsyncPresentWake();
+  if (m_clockSync.m_enabled && wake != CBaseRenderer::VsyncPresentWake::STEP)
+  {
+    // a picture of the lattice gives the same phase at any vsync, so a vsync that releases
+    // nothing reads it only to restart
+    const int phaseId = m_dvdClock.GetVsyncPhase().GetVsyncPhaseId();
+    const bool restart = released || !m_queued.empty();
+    if (released || phaseId == -1 || (phaseId == 0 && restart))
+    {
+      int source = -1;
+      if (released)
+        source = m_presentsource;
+      else if (!m_queued.empty())
+        source = m_queued.front();
+      else if (m_planeSource >= 0 && m_planeSource != m_offTimelineSource)
+        source = m_planeSource;
+      // only a vsync wake knows the picture on screen
+      const double pts = source >= 0 && wake == CBaseRenderer::VsyncPresentWake::VSYNC
+                             ? m_Queue[source].pts
+                             : DVD_NOPTS_VALUE;
+
+      int epoch = m_releaseClockEpoch;
+      double clock = m_releaseClock;
+      double latency = m_displayLatency;
+      if (!m_releaseClockTaken)
+      {
+        double vsyncAdjust = 0.0;
+        clock = GetVsyncEdgeClock(epoch, vsyncAdjust) + vsyncAdjust;
+        latency = CalcDisplayLatency(source);
+      }
+
+      m_clockSync.m_syncOffset = m_dvdClock.GetVsyncPhase().ApplyVsyncPhaseReading(
+          pts != DVD_NOPTS_VALUE ? clock + latency - pts : DVD_NOPTS_VALUE, epoch, restart,
+          source >= 0);
+    }
+  }
+
   m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
   m_presentevent.notifyAll();
+}
+
+double CRenderManager::GetVsyncEdgeClock(int& epoch, double& vsyncAdjust)
+{
+  double speed = 0.0;
+  double clock = m_dvdClock.GetClock(epoch, vsyncAdjust, speed);
+  const auto clockTime = std::chrono::steady_clock::now();
+
+  // the edge is the latest vsync at or before the read on the lattice of the last published
+  // vblank, which can follow the read or be the one before; an older one is not on it
+  std::chrono::steady_clock::time_point vblank;
+  if (speed != 0 && aml_display_last_vblank(vblank))
+  {
+    const double period = DVD_TIME_BASE / m_displayFps;
+    const double late = std::chrono::duration<double>(clockTime - vblank).count() * DVD_TIME_BASE;
+    if (late < 2 * period)
+      clock -= (late - period * std::floor(late / period)) * speed;
+  }
+  return clock;
 }
 
 void CRenderManager::PreInit()
@@ -547,6 +641,8 @@ void CRenderManager::UnInit()
   DeleteRenderer();
 
   m_renderState = STATE_UNCONFIGURED;
+  m_clockSync.Reset();
+  m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
   m_picture.Reset();
   m_bRenderGUI = false;
   CServiceBroker::GetWinSystem()->GetGfxContext().SetHDRType(m_picture.hdrType);
@@ -582,10 +678,13 @@ bool CRenderManager::Flush(bool wait, bool saveBuffers)
         m_queued.clear();
         m_discard.clear();
         m_free.clear();
+        m_startSource = -1;
+        m_startShowsAlone = false;
         m_presentsource = -1;
         m_presentsourcePast = -1;
         m_guiPresentSource = -1;
         m_planeSource = -1;
+        m_offTimelineSource = -1;
         m_presentstep = PRESENT_IDLE;
         for (int i = 0; i < m_QueueSize; i++)
           m_free.push_back(i);
@@ -956,14 +1055,32 @@ void CRenderManager::UpdateLatencyTweak()
     m_latencyTweak.load(), refresh, res.iScreenHeight, isHDRUsed);
 }
 
+void CRenderManager::UpdateDisplayFps()
+{
+  const RESOLUTION res = CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution();
+  if (res == m_displayFpsResolution && !m_displayFpsStale)
+    return;
+
+  m_displayFpsResolution = res;
+  m_displayFps = static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS());
+  m_displayFpsStale = false;
+}
+
+void CRenderManager::UpdateDisplayPeriod(double displayFps)
+{
+  const double displayPeriod = DVD_TIME_BASE / displayFps;
+  if (m_clockSync.m_enabled || displayPeriod != m_clockSync.m_displayPeriod)
+    m_dvdClock.GetVsyncPhase().SetPeriods(0, displayPeriod, false);
+  m_clockSync.m_enabled = false;
+  m_clockSync.m_displayPeriod = displayPeriod;
+}
+
 void CRenderManager::UpdateResolution()
 {
   if (m_bTriggerUpdateResolution)
   {
     if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() && CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenRoot())
     {
-      auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now() - m_videostarted);
-
       if (m_amdv_wait_delay == -1)
         return;
 
@@ -972,8 +1089,7 @@ void CRenderManager::UpdateResolution()
         m_amdv_wait_delay--;
         return;
       }
-      else if (!CServiceBroker::GetDataCacheCore().IsVideoHwDecoder() || aml_video_started() ||
-               elapsed > std::chrono::seconds(m_render_timeout))
+      else if (IsSwitchGateOpen())
       {
         const RenderStereoMode user_stereo_mode =
           CServiceBroker::GetGUI()->GetStereoscopicsManager().GetStereoModeByUser();
@@ -996,6 +1112,7 @@ void CRenderManager::UpdateResolution()
           RESOLUTION res = CResolutionUtils::ChooseBestResolution(
               m_fps, m_picture.iWidth, m_picture.iHeight, !m_picture.stereoMode.empty());
           CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(res, false);
+          UpdateDisplayFps();
           UpdateLatencyTweak();
           if (m_pRenderer)
             m_pRenderer->Update();
@@ -1011,6 +1128,12 @@ void CRenderManager::UpdateResolution()
   }
 }
 
+bool CRenderManager::IsSwitchGateOpen() const
+{
+  return !CServiceBroker::GetDataCacheCore().IsVideoHwDecoder() || aml_video_started() ||
+         std::chrono::system_clock::now() - m_videostarted > std::chrono::seconds(m_render_timeout);
+}
+
 void CRenderManager::TriggerUpdateResolution(float fps, int width, int height, std::string &stereomode)
 {
   if (width)
@@ -1020,7 +1143,10 @@ void CRenderManager::TriggerUpdateResolution(float fps, int width, int height, s
     m_picture.iHeight = height;
     m_picture.stereoMode = stereomode;
   }
-  m_videostarted = std::chrono::system_clock::now();
+  {
+    std::unique_lock lock(m_statelock);
+    m_videostarted = std::chrono::system_clock::now();
+  }
   m_bTriggerUpdateResolution = true;
 }
 
@@ -1130,6 +1256,8 @@ bool CRenderManager::AddVideoPicture(const VideoPicture& picture, volatile std::
 
   if (wait)
   {
+    m_startSource = index;
+    m_startShowsAlone = false;
     m_forceNext = true;
     XbmcThreads::EndTime<> endtime(200ms);
     while (m_presentstep == PRESENT_READY)
@@ -1246,16 +1374,28 @@ void CRenderManager::PrepareNextRender()
   if (!m_showVideo && !m_forceNext)
     return;
 
-  const double frameOnScreen = m_dvdClock.GetClock();
+  // a phase shift can move the clock, so it goes before the clock of the release is taken;
+  // a commit is taken first, so the delays set before it are applied before it is passed on
+  const bool commit = m_videoDelayCommit.exchange(false);
+  const int videoDelay = m_videoDelay;
+  if (videoDelay != m_appliedVideoDelay)
+  {
+    m_dvdClock.GetVsyncPhase().ShiftVsyncPhase(DVD_MSEC_TO_TIME(videoDelay - m_appliedVideoDelay));
+    m_appliedVideoDelay = videoDelay;
+  }
+  if (commit)
+    m_dvdClock.GetVsyncPhase().CommitVsyncShift();
+
+  double vsyncAdjust = 0.0;
+  const double frameOnScreen = m_presenting ? GetVsyncEdgeClock(m_releaseClockEpoch, vsyncAdjust)
+                                            : m_dvdClock.GetClock(m_releaseClockEpoch, vsyncAdjust);
+  m_releaseClock = frameOnScreen + vsyncAdjust;
+  m_releaseClockTaken = true;
   const double frametime =
       1.0 / static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS()) *
       DVD_TIME_BASE;
 
-  m_displayLatency = DVD_MSEC_TO_TIME(
-      m_latencyTweak +
-      static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetDisplayLatency()) -
-      m_videoDelay -
-      static_cast<double>(CServiceBroker::GetWinSystem()->GetFrameLatencyAdjustment()));
+  m_displayLatency = CalcDisplayLatency(m_queued.front());
 
   // While the clock is paused, frameOnScreen does not advance, so adding the display
   // latency would pick a frame ahead of the one actually shown. That only holds for
@@ -1272,7 +1412,7 @@ void CRenderManager::PrepareNextRender()
   const double nextFramePts =
       m_dvdClock.GetClockSpeed() < 0 ? renderPts : m_Queue[m_queued.front()].pts;
 
-  if (m_clockSync.m_enabled)
+  if (m_clockSync.m_enabled && !m_presenting)
   {
     double err = fmod(renderPts - nextFramePts, frametime);
     m_clockSync.m_error += err;
@@ -1289,9 +1429,21 @@ void CRenderManager::PrepareNextRender()
     if (!isPaused)
       renderPts += frametime / 2 - m_clockSync.m_syncOffset;
   }
+  else if (m_clockSync.m_enabled)
+  {
+    // the vsync thread reads the phase at the vsync that releases a picture; another thread can
+    // fold it into the clock or drop it, so the release takes it with its clock
+    if (!isPaused)
+      renderPts += m_clockSync.m_phasePeriod / 2 + vsyncAdjust;
+  }
   else
   {
-    m_dvdClock.SetVsyncAdjust(0);
+    // the vsync thread leaves the phase to CheckEnableClockSync, which can hold it pending
+    if (!m_presenting)
+      m_dvdClock.SetVsyncAdjust(0);
+    // with no lock to the display, release at the nearest vsync
+    if (!isPaused)
+      renderPts += frametime / 2;
   }
 
   CLog::LogFC(LOGDEBUG, LOGAVTIMING,
@@ -1365,7 +1517,7 @@ void CRenderManager::PrepareNextRender()
 
     m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
   }
-  else if (!combined && renderPts > (nextFramePts - frametime))
+  else if (!combined && !m_presenting && renderPts > (nextFramePts - frametime))
   {
     m_lateframes = 0;
     m_presentstep = PRESENT_FLIP;
@@ -1377,15 +1529,66 @@ void CRenderManager::PrepareNextRender()
   }
 }
 
+double CRenderManager::CalcReleaseLead(int index)
+{
+  const int presentLatency = m_pRenderer->GetPresentLatency();
+  const double displayLatency =
+      presentLatency >= 0
+          ? presentLatency * 1000.0 / m_displayFps + m_pRenderer->GetPresentHold(index)
+          : static_cast<double>(
+                CServiceBroker::GetWinSystem()->GetGfxContext().GetDisplayLatency());
+
+  return m_latencyTweak + displayLatency;
+}
+
+double CRenderManager::CalcDisplayLatency(int index)
+{
+  return DVD_MSEC_TO_TIME(
+      CalcReleaseLead(index) - m_appliedVideoDelay -
+      static_cast<double>(CServiceBroker::GetWinSystem()->GetFrameLatencyAdjustment()));
+}
+
+bool CRenderManager::IsRefreshSwitchPending() const
+{
+  const CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  return m_bTriggerUpdateResolution && gfx.IsFullScreenVideo() && gfx.IsFullScreenRoot() &&
+         m_fps > 0.0f &&
+         CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+             CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_OFF;
+}
+
+std::optional<double> CRenderManager::GetReleaseLead()
+{
+  std::unique_lock lock(m_statelock);
+
+  if (m_renderState != STATE_CONFIGURED || !m_pRenderer || m_pRenderer->GetPresentLatency() < 0)
+    return UNKNOWN_RELEASE_LEAD_MS;
+
+  // no lead until the display mode of a pending refresh switch is applied. A start picture the
+  // kernel took and reported as a frame opens the switch's gate by itself; any other start
+  // switches after the pictures the clock releases
+  const bool switchPending = IsRefreshSwitchPending();
+  const bool gateOpen = switchPending && IsSwitchGateOpen();
+
+  std::unique_lock lock2(m_presentlock);
+  if ((switchPending && (m_startShowsAlone || gateOpen)) || m_switching || m_displayFpsStale)
+    return {};
+
+  return CalcReleaseLead(m_startSource);
+}
+
 void CRenderManager::DiscardBuffer()
 {
   std::unique_lock lock2(m_presentlock);
 
+  m_startSource = -1;
+  m_startShowsAlone = false;
   while(!m_queued.empty())
   {
     m_discard.push_back(m_queued.front());
     m_queued.pop_front();
   }
+  m_offTimelineSource = m_presentsource;
 
   if(m_presentstep == PRESENT_READY)
     m_presentstep = PRESENT_IDLE;
@@ -1404,8 +1607,12 @@ bool CRenderManager::GetStats(int &lateframes, double &pts, int &queued, int &di
 
 void CRenderManager::CheckEnableClockSync()
 {
+  std::unique_lock lock(m_statelock);
+
   // refresh rate can be a multiple of video fps
   double diff = 1.0;
+  int framesPerVsync = 1;
+  const double displayFps = m_displayFps;
 
   if (m_fps != 0)
   {
@@ -1416,8 +1623,9 @@ void CRenderManager::CheckEnableClockSync()
     {
       fps *= clockspeed;
     }
+    framesPerVsync = std::max(1, static_cast<int>(std::round(fps / displayFps)));
 
-    diff = static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS()) / fps;
+    diff = displayFps / fps;
     if (diff < 1.0)
       diff = 1.0 / diff;
 
@@ -1427,12 +1635,31 @@ void CRenderManager::CheckEnableClockSync()
 
   if (diff < 0.0005)
   {
+    double phasePeriod = DVD_TIME_BASE / displayFps;
+    if (m_presenting)
+      phasePeriod /= framesPerVsync;
+    if (!m_clockSync.m_enabled || phasePeriod != m_clockSync.m_phasePeriod)
+    {
+      // a phase read on another grid or before clock sync was on does not hold
+      if (m_presenting)
+      {
+        m_clockSync.m_syncOffset = 0;
+        m_dvdClock.GetVsyncPhase().SetVsyncPhasePending();
+      }
+      // the clock keeps the periods from a change to the next one or a reset
+      m_dvdClock.GetVsyncPhase().SetPeriods(m_presenting ? phasePeriod : 0, phasePeriod, true);
+    }
     m_clockSync.m_enabled = true;
+    m_clockSync.m_phasePeriod = phasePeriod;
   }
   else
   {
-    m_clockSync.m_enabled = false;
-    m_dvdClock.SetVsyncAdjust(0);
+    UpdateDisplayPeriod(displayFps);
+    // a start sync waits for the refresh rate that the pending switch sets
+    if (m_presenting && IsRefreshSwitchPending())
+      m_dvdClock.GetVsyncPhase().SetVsyncPhasePending();
+    else
+      m_dvdClock.SetVsyncAdjust(0);
   }
 
   m_playerPort->UpdateClockSync(m_clockSync.m_enabled);
