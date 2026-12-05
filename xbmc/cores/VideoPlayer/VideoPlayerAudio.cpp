@@ -348,6 +348,7 @@ void CVideoPlayerAudio::Process()
       if (m_audioClock == DVD_NOPTS_VALUE)
         m_audioClock = pts + delay;
       m_audioSink.SetSeekStart(resync.seekStart);
+      m_audioSink.SetStartLimit(resync.audioStart);
       if (m_speed != DVD_PLAYSPEED_PAUSE)
         m_audioSink.Resume();
       m_syncState = IDVDStreamPlayer::SYNC_INSYNC;
