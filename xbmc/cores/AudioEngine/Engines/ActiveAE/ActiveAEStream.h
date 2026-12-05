@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <deque>
+#include <optional>
 
 namespace ActiveAE
 {
@@ -320,6 +321,8 @@ protected:
   bool m_syncErrorBooked{false};
   // whether the start of decoded audio follows a seek, until its first measurement
   bool m_seekStart{false};
+  // the pts in ms before which the start is muted
+  std::optional<double> m_startLimit;
   // the clock sync phase the start sync measures against
   int m_syncPhaseId{0};
   // the sink reports counted when the start sync began
