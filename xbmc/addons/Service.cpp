@@ -7,6 +7,7 @@
  */
 #include "Service.h"
 
+#include "HdrSubtitleRuntime.h"
 #include "addons/AddonManager.h"
 #include "addons/addoninfo/AddonType.h"
 #include "interfaces/generic/ScriptInvocationManager.h"
@@ -14,7 +15,6 @@
 #include "utils/log.h"
 
 #include <mutex>
-
 
 namespace ADDON
 {
@@ -54,6 +54,7 @@ void CServiceAddonManager::OnEvent(const ADDON::AddonEvent& event)
 
 void CServiceAddonManager::Start()
 {
+  HDR_ADAPTIVE::StartRuntime();
   m_addonMgr.Events().Subscribe(this, [this](const ADDON::AddonEvent& event) { OnEvent(event); });
   m_addonMgr.UnloadEvents().Subscribe(this,
                                       [this](const ADDON::AddonEvent& event) { OnEvent(event); });
@@ -100,6 +101,7 @@ void CServiceAddonManager::Start(const AddonPtr& addon)
 
 void CServiceAddonManager::Stop()
 {
+  HDR_ADAPTIVE::StopRuntime();
   m_addonMgr.Events().Unsubscribe(this);
   m_addonMgr.UnloadEvents().Unsubscribe(this);
   std::unique_lock lock(m_criticalSection);

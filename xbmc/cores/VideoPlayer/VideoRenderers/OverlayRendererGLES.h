@@ -28,15 +28,18 @@ public:
      *  \param o The overlay image
      *  \param rSource The video source rect size
      */
-  explicit COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSource);
+  explicit COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSource, bool adaptivePgs = false);
   explicit COverlayTextureGLES(const CDVDOverlaySpu& o);
   ~COverlayTextureGLES() override;
 
   void Render(SRenderState& state) override;
 
+  CRect GetVisibleRect(const SRenderState& state) const;
+
   GLuint m_texture = 0;
   float m_u;
   float m_v;
+  bool m_visible{true};
   bool m_pma; /*< is alpha in texture premultiplied in the values */
   CRect m_crop; /*< part of the bitmap in the texture, empty if all of it */
   float m_bitmapWidth{0.0f};
@@ -59,6 +62,8 @@ public:
     GLfloat x, y, z;
   };
 
+  CRect GetVisibleRect(const SRenderState& state) const;
+
 private:
   struct Page
   {
@@ -67,6 +72,7 @@ private:
     GLsizei vertexCount = 0;
   };
   std::vector<Page> m_pages;
+  CRect m_visibleGlyphs;
 };
 
 } // namespace OVERLAY

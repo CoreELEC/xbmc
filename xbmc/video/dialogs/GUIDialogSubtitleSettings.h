@@ -11,11 +11,13 @@
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "settings/dialogs/GUIDialogSettingsManualBase.h"
 
+#include <atomic>
 #include <string>
 #include <utility>
 #include <vector>
 
 enum class IPlayerSubtitleCaps;
+class CSettings;
 class CVariant;
 struct IntegerSettingOption;
 
@@ -34,10 +36,15 @@ public:
 protected:
   // implementations of ISettingCallback
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
+  void OnSettingPropertyChanged(const std::shared_ptr<const CSetting>& setting,
+                                const char* propertyName) override;
   void OnSettingAction(const std::shared_ptr<const CSetting>& setting) override;
 
   // specialization of CGUIDialogSettingsBase
   bool AllowResettingSettings() const override { return false; }
+  int GetSettingLevel() const override;
+  SettingsContainer CreateSettings() override;
+  void FreeSettingsControls() override;
   bool Save() override;
   void SetupView() override;
 
@@ -53,6 +60,9 @@ private:
   int m_subtitleStream;
   bool m_subtitleVisible;
   std::shared_ptr<CSettingInt> m_subtitleStreamSetting;
+  std::shared_ptr<CSettings> m_brightnessSettings;
+  std::atomic_bool m_brightnessChanged{false};
+  std::atomic_bool m_brightnessRefreshPending{false};
 
   std::vector<IPlayerSubtitleCaps> m_subtitleCapabilities;
   static std::string FormatFlags(StreamFlags flags);

@@ -25,6 +25,7 @@ set(SOURCES Addon.cpp
             RepositoryUpdater.cpp
             Scraper.cpp
             ScreenSaver.cpp
+            HdrSubtitleRuntime.cpp
             Service.cpp
             ShaderPreset.cpp
             Skin.cpp
@@ -68,6 +69,7 @@ set(HEADERS Addon.h
             Resource.h
             Scraper.h
             ScreenSaver.h
+            HdrSubtitleRuntime.h
             Service.h
             ShaderPreset.h
             Skin.h

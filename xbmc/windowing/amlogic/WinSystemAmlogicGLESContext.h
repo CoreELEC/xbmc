@@ -16,7 +16,17 @@
 #include "utils/GlobalsHandling.h"
 #include "utils/StreamDetails.h"
 
+#include <atomic>
+#include <chrono>
 #include <mutex>
+
+class CGUIWindow;
+
+namespace OVERLAY
+{
+class COverlay;
+struct SRenderState;
+} // namespace OVERLAY
 
 namespace KODI
 {
@@ -29,7 +39,7 @@ class CWinSystemAmlogicGLESContext : public CWinSystemAmlogic, public CRenderSys
 {
 public:
   CWinSystemAmlogicGLESContext();
-  virtual ~CWinSystemAmlogicGLESContext() = default;
+  ~CWinSystemAmlogicGLESContext() override;
 
   using CWinSystemAmlogic::Register;
   static void Register();
@@ -62,6 +72,12 @@ public:
   void CompositeGui() override;
   bool IsHdrComposite() const override { return m_guiCompositing; }
   HdrCompositeVideo GetHdrCompositeVideo() override;
+  int GetGuiCompositeTransfer() const { return m_guiCompositing ? m_guiCompositeTransfer : 0; }
+  bool ShouldRetrySubtitleTarget() const;
+  float GetRequestedSubtitleWhite() const;
+  bool DrawIndependentSubtitle(OVERLAY::COverlay& overlay,
+                               OVERLAY::SRenderState& state,
+                               float nits);
   bool GuiWillRender() const override { return m_guiWillRender; }
 
   EGLDisplay GetEGLDisplay() const;
@@ -91,9 +107,42 @@ private:
   // rebuild the PQ LUT without waiting for the next stream start.
   int m_guiCompositeTransfer{0};
   float m_guiCompositePeak{-1.0f};
+  std::atomic<uint64_t> m_guiCompositeGeneration{0};
+  // GUI-thread acknowledgements belong to a single compositor configuration.
+  uint64_t m_reportedGuiCompositeGeneration{0};
+  float m_reportedGuiCompositePeak{-1.0f};
 
   std::unique_ptr<CGuiCompositeShaderGLES> m_compositeShader;
 
+  struct SubtitleLayer
+  {
+    CFrameBufferObject fbo;
+    CGuiCompositeShaderGLES shader{""};
+    int width{0};
+    int height{0};
+    bool limited{false};
+    float nits{0.0f};
+    CRect bounds;
+
+    ~SubtitleLayer() { fbo.Cleanup(); }
+    SubtitleLayer() = default;
+    SubtitleLayer(const SubtitleLayer&) = delete;
+    SubtitleLayer& operator=(const SubtitleLayer&) = delete;
+  };
+  std::unique_ptr<SubtitleLayer> m_subtitleLayer;
+  bool m_insideGuiComposite{false};
+  bool m_subtitleInterfacePublished{false};
+  unsigned int m_subtitleElements{0};
+  float m_reportedSubtitleWhite{-1.0f};
+  std::chrono::steady_clock::time_point m_lastSubtitleDraw{};
+  std::chrono::steady_clock::time_point m_retrySubtitleAfter{};
+  std::chrono::steady_clock::time_point m_checkSubtitleOwnerAfter{};
+  bool DrawCompositeLayer(CFrameBufferObject& layer,
+                          CGuiCompositeShaderGLES& shader,
+                          const CRect& rect);
+  static CGUIWindow* GetSubtitleHomeWindow();
+  void CompositeSubtitles();
+  void ReportSubtitleDraw(bool drawn);
   void ResetHdrGuiSession();
   bool SetDvGraphicFormat(unsigned int format);
   bool SetDvGraphicsState(bool enabled);

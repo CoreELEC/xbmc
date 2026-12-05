@@ -12,6 +12,7 @@
 #include "GUIDialogSubtitles.h"
 #include "GUIPassword.h"
 #include "ServiceBroker.h"
+#include "SubtitleBrightnessSettings.h"
 #include "URL.h"
 #include "Util.h"
 #include "addons/Skin.h"
@@ -36,6 +37,7 @@
 #include "settings/lib/Setting.h"
 #include "settings/lib/SettingDefinitions.h"
 #include "settings/lib/SettingsManager.h"
+#include "settings/windows/GUIControlSettings.h"
 #include "storage/MediaManager.h"
 #include "utils/FileUtils.h"
 #include "utils/StringUtils.h"
@@ -45,6 +47,8 @@
 #include "video/VideoDatabase.h"
 #include "video/VideoStreamSelect.h"
 
+#include <algorithm>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -59,7 +63,11 @@ CGUIDialogSubtitleSettings::CGUIDialogSubtitleSettings()
   : CGUIDialogSettingsManualBase(WINDOW_DIALOG_SUBTITLE_OSD_SETTINGS, "DialogSettings.xml")
 { }
 
-CGUIDialogSubtitleSettings::~CGUIDialogSubtitleSettings() = default;
+CGUIDialogSubtitleSettings::~CGUIDialogSubtitleSettings()
+{
+  if (m_brightnessSettings)
+    m_brightnessSettings->UnregisterCallback(this);
+}
 
 void CGUIDialogSubtitleSettings::FrameMove()
 {
@@ -77,6 +85,16 @@ void CGUIDialogSubtitleSettings::FrameMove()
     //! @todo (needs special handling): m_settingsManager->SetInt(SETTING_SUBTITLE_STREAM, g_application.GetAppPlayer().GetSubtitle());
   }
 
+  if (m_brightnessRefreshPending.exchange(false))
+  {
+    for (const auto& binding : m_settingControls)
+    {
+      const auto& setting = binding->GetSetting();
+      if (setting && binding != m_delayedSetting &&
+          KODI::VIDEO::SUBTITLES::IsBrightnessSetting(setting->GetId()))
+        binding->UpdateFromSetting();
+    }
+  }
   CGUIDialogSettingsManualBase::FrameMove();
 }
 
@@ -86,7 +104,11 @@ bool CGUIDialogSubtitleSettings::OnMessage(CGUIMessage& message)
   {
     Close();
   }
-  return CGUIDialogSettingsManualBase::OnMessage(message);
+  const bool handled = CGUIDialogSettingsManualBase::OnMessage(message);
+  // The base class applies pending edits during deinitialization.
+  if (message.GetMessage() == GUI_MSG_WINDOW_DEINIT && m_brightnessChanged.exchange(false))
+    CServiceBroker::GetSettingsComponent()->GetSettings()->Save();
+  return handled;
 }
 
 void CGUIDialogSubtitleSettings::OnSettingChanged(const std::shared_ptr<const CSetting>& setting)
@@ -94,12 +116,17 @@ void CGUIDialogSubtitleSettings::OnSettingChanged(const std::shared_ptr<const CS
   if (setting == NULL)
     return;
 
-  auto& components = CServiceBroker::GetAppComponents();
-  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+  const std::string& settingId = setting->GetId();
+  if (KODI::VIDEO::SUBTITLES::IsBrightnessSetting(settingId))
+  {
+    m_brightnessChanged = true;
+    m_brightnessRefreshPending = true;
+    return;
+  }
 
   CGUIDialogSettingsManualBase::OnSettingChanged(setting);
-
-  const std::string &settingId = setting->GetId();
+  auto& components = CServiceBroker::GetAppComponents();
+  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
   if (settingId == SETTING_SUBTITLE_ENABLE)
   {
     bool value = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
@@ -120,6 +147,17 @@ void CGUIDialogSubtitleSettings::OnSettingChanged(const std::shared_ptr<const CS
     m_subtitleStream = std::static_pointer_cast<const CSettingInt>(setting)->GetValue();
     appPlayer->SetSubtitle(m_subtitleStream);
   }
+}
+
+void CGUIDialogSubtitleSettings::OnSettingPropertyChanged(
+    const std::shared_ptr<const CSetting>& setting, const char* propertyName)
+{
+  // Global settings can be edited from a JSON-RPC worker. Only the GUI thread
+  // may walk this dialog's bindings while the controls are being rebuilt.
+  if (setting && KODI::VIDEO::SUBTITLES::IsBrightnessSetting(setting->GetId()))
+    m_brightnessRefreshPending = true;
+  else
+    CGUIDialogSettingsManualBase::OnSettingPropertyChanged(setting, propertyName);
 }
 
 std::string CGUIDialogSubtitleSettings::BrowseForSubtitle()
@@ -284,6 +322,53 @@ void CGUIDialogSubtitleSettings::SetupView()
   SET_CONTROL_HIDDEN(CONTROL_SETTINGS_OKAY_BUTTON);
   SET_CONTROL_HIDDEN(CONTROL_SETTINGS_CUSTOM_BUTTON);
   SET_CONTROL_LABEL(CONTROL_SETTINGS_CANCEL_BUTTON, 15067);
+}
+
+int CGUIDialogSubtitleSettings::GetSettingLevel() const
+{
+  return static_cast<int>(KODI::VIDEO::SUBTITLES::GetBrightnessSettingLevel());
+}
+
+SettingsContainer CGUIDialogSubtitleSettings::CreateSettings()
+{
+  using namespace KODI::VIDEO::SUBTITLES;
+  const auto brightnessGroups =
+      GetBrightnessSettingsGroups(static_cast<SettingLevel>(GetSettingLevel()));
+  if (m_categories.empty() || brightnessGroups.empty())
+    return CGUIDialogSettingsManualBase::CreateSettings();
+
+  // Render both managers' objects in one category without giving the private OSD
+  // settings manager ownership of any global setting or its callbacks.
+  const auto playback = m_categories.front();
+  auto display = std::make_shared<CSettingCategory>(playback->GetId(), GetSettingsManager());
+  display->SetHelp(playback->GetHelp());
+  for (const auto& group : playback->GetGroups())
+  {
+    if (std::ranges::any_of(group->GetSettings(), [](const auto& setting)
+                            { return setting->GetId() == SETTING_MAKE_DEFAULT; }))
+      display->AddGroups(brightnessGroups);
+    display->AddGroup(group);
+  }
+  m_categories.front() = std::move(display);
+  const auto settings = CGUIDialogSettingsManualBase::CreateSettings();
+  m_categories.front() = playback;
+
+  SettingsContainer brightnessIds;
+  std::ranges::copy_if(settings, std::inserter(brightnessIds, brightnessIds.end()),
+                       IsBrightnessSetting);
+  m_brightnessSettings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  m_brightnessSettings->RegisterCallback(this, brightnessIds);
+  return settings;
+}
+
+void CGUIDialogSubtitleSettings::FreeSettingsControls()
+{
+  if (m_brightnessSettings)
+  {
+    m_brightnessSettings->UnregisterCallback(this);
+    m_brightnessSettings.reset();
+  }
+  CGUIDialogSettingsManualBase::FreeSettingsControls();
 }
 
 void CGUIDialogSubtitleSettings::InitializeSettings()

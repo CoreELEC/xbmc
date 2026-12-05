@@ -1,0 +1,1 @@
+The subtitle worker reads Dolby Vision RPU metadata through libdovi and HDR10+ metadata through FFmpeg's libavutil. CoreELEC builds the private metadata reader against the target libraries. The implementation was adapted from the GPL-2.0-or-later script.module.sidedata integration. The libdovi MIT license is included in LICENSES/dovi_tool.MIT.

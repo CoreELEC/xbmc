@@ -157,9 +157,12 @@ std::shared_ptr<COverlay> COverlay::Create(const CDVDOverlayImage& o, CRect& rSo
   return std::make_shared<COverlayTextureGLES>(o, rSource);
 }
 
-COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSource)
+COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o,
+                                         CRect& rSource,
+                                         bool adaptivePgs)
 {
-  m_isHDROverlay = o.m_isHDROverlay;
+  const bool useGuiWhite = adaptivePgs && o.m_isHDROverlay && !o.palette.empty();
+  m_isHDROverlay = o.m_isHDROverlay && !useGuiWhite;
 
   glGenTextures(1, &m_texture);
   glBindTexture(GL_TEXTURE_2D, m_texture);
@@ -179,7 +182,7 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
   {
     std::vector<uint32_t> convertedPalette;
     const std::vector<uint32_t>* paletteOverride = nullptr;
-    if (OVERLAY::ShouldConvertPQPaletteToSRGB(o.m_isHDROverlay))
+    if (useGuiWhite || OVERLAY::ShouldConvertPQPaletteToSRGB(o.m_isHDROverlay))
     {
       convertedPalette = o.palette;
       OVERLAY::ConvertPQPaletteToSRGB(convertedPalette);
@@ -217,6 +220,8 @@ COverlayTextureGLES::COverlayTextureGLES(const CDVDOverlayImage& o, CRect& rSour
     FindVisibleBox(o.pixels.data(), o.linesize, o.width, o.height, lut, x0, y0, x1, y1);
     const int width = x1 - x0;
     const int height = y1 - y0;
+    // FindVisibleBox uses a one-texel sentinel for a fully transparent bitmap.
+    m_visible = width != 1 || height != 1 || lut[o.pixels[y0 * o.linesize + x0]] != 0;
     if (width != o.width || height != o.height)
     {
       m_crop = CRect(x0, y0, x1, y1);
@@ -388,6 +393,7 @@ COverlayGlyphGLES::COverlayGlyphGLES(ASS_Image* images, float width, float heigh
       vt[3].y *= vs->y + vs->h;
       vt[3].v *= vs->v + vs->h;
 
+      m_visibleGlyphs.Union(CRect(vt[0].x, vt[0].y, vt[3].x, vt[3].y));
       vs += 1;
       vt += 4;
     }
@@ -425,6 +431,12 @@ COverlayGlyphGLES::~COverlayGlyphGLES()
     glDeleteTextures(1, &page.texture);
     glDeleteBuffers(1, &page.vbo);
   }
+}
+
+CRect COverlayGlyphGLES::GetVisibleRect(const SRenderState& state) const
+{
+  return {state.x + m_visibleGlyphs.x1 * state.width, state.y + m_visibleGlyphs.y1 * state.height,
+          state.x + m_visibleGlyphs.x2 * state.width, state.y + m_visibleGlyphs.y2 * state.height};
 }
 
 void COverlayGlyphGLES::Render(SRenderState& state)
@@ -501,23 +513,10 @@ COverlayTextureGLES::~COverlayTextureGLES()
   glDeleteTextures(1, &m_texture);
 }
 
-void COverlayTextureGLES::Render(SRenderState& state)
+static CRect TextureRect(const SRenderState& state, COverlay::EPosition pos)
 {
-  glEnable(GL_BLEND);
-
-  glBindTexture(GL_TEXTURE_2D, m_texture);
-  if (m_pma)
-    glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-  else
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-
   CRect rd;
-  if (m_pos == POSITION_RELATIVE)
+  if (pos == COverlay::POSITION_RELATIVE)
   {
     float top = state.y - state.height * 0.5f;
     float bottom = state.y + state.height * 0.5f;
@@ -535,6 +534,39 @@ void COverlayTextureGLES::Render(SRenderState& state)
 
     rd.SetRect(left, top, right, bottom);
   }
+
+  return rd;
+}
+
+CRect COverlayTextureGLES::GetVisibleRect(const SRenderState& state) const
+{
+  if (!m_visible)
+    return {};
+  const CRect rd = TextureRect(state, m_pos);
+  if (m_crop.IsEmpty())
+    return rd;
+  const float scaleX = rd.Width() / m_bitmapWidth;
+  const float scaleY = rd.Height() / m_bitmapHeight;
+  return {rd.x1 + m_crop.x1 * scaleX, rd.y1 + m_crop.y1 * scaleY, rd.x1 + m_crop.x2 * scaleX,
+          rd.y1 + m_crop.y2 * scaleY};
+}
+
+void COverlayTextureGLES::Render(SRenderState& state)
+{
+  glEnable(GL_BLEND);
+
+  glBindTexture(GL_TEXTURE_2D, m_texture);
+  if (m_pma)
+    glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  else
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+
+  CRect rd = TextureRect(state, m_pos);
 
   CRenderSystemGLES* renderSystem =
       dynamic_cast<CRenderSystemGLES*>(CServiceBroker::GetRenderSystem());

@@ -154,6 +154,13 @@ bool CLocalizeStrings::Load(const std::string& strPathName, const std::string& s
   if (!LoadWithFallback(strPathName, strLanguage, strings))
     return false;
 
+#if defined(HAS_LIBAMCODEC) && defined(HAS_GLES)
+  // These native Player settings have their own catalog so language-pack
+  // updates can replace Kodi's primary catalog independently.
+  if (!LoadWithFallback("special://xbmc/system/settings/hdrsubtitles/", strLanguage, strings))
+    CLog::Log(LOGWARNING, "Unable to load HDR subtitle settings translations");
+#endif
+
   // fill in the constant strings
   strings[20022].strTranslated = "";
   strings[20027].strTranslated = "°F";

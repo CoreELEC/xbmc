@@ -26,6 +26,16 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+#include "OverlayRendererGLES.h"
+#include "windowing/amlogic/WinSystemAmlogicGLESContext.h"
+
+extern "C"
+{
+#include <libavutil/pixfmt.h>
+}
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <mutex>
@@ -108,6 +118,13 @@ void CRenderer::Reset()
   ReleaseCache();
   m_subtitlePosition = 0;
   m_subtitlePosResInfo = -1;
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+  m_nextHdrSubtitlePoll = {};
+  m_pgsTransfer = -1;
+  m_hdrSubtitleActive = false;
+  m_adaptivePgs = false;
+  m_independentSubtitleWhite = 0.0f;
+#endif
 }
 
 void CRenderer::Release(int idx)
@@ -160,6 +177,12 @@ void CRenderer::Render(int idx, float depth)
       CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoView();
 
   std::vector<SElement>& list = m_buffers[idx];
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+  auto* aml = m_independentSubtitleWhite > 0.0f && hdrComposite
+                  ? dynamic_cast<KODI::WINDOWING::AML::CWinSystemAmlogicGLESContext*>(
+                        CServiceBroker::GetWinSystem())
+                  : nullptr;
+#endif
   for(std::vector<SElement>::iterator it = list.begin(); it != list.end(); ++it)
   {
     if (it->overlay_dvd)
@@ -172,6 +195,22 @@ void CRenderer::Render(int idx, float depth)
                                                              stereoView, m_stereomode))
         continue;
 
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+      if (aml && !o->m_isHDROverlay)
+      {
+        const auto& dvd = *it->overlay_dvd;
+        const bool image = dvd.IsOverlayType(DVDOVERLAY_TYPE_IMAGE);
+        const bool eligible = image ? static_cast<const CDVDOverlayImage&>(dvd).m_isPgs
+                                    : dvd.IsOverlayType(DVDOVERLAY_TYPE_TEXT) ||
+                                          dvd.IsOverlayType(DVDOVERLAY_TYPE_SSA);
+        if (eligible)
+        {
+          auto state = GetRenderState(o.get(), image ? it->depth : 0);
+          if (aml->DrawIndependentSubtitle(*o, state, m_independentSubtitleWhite))
+            continue;
+        }
+      }
+#endif
       if (!(hdrComposite && o->m_isHDROverlay))
         Render(o.get(), it->overlay_dvd->IsOverlayType(DVDOVERLAY_TYPE_IMAGE) ? it->depth : 0);
     }
@@ -221,7 +260,7 @@ void CRenderer::RenderHDROverlays(int idx)
   ReleaseUnused();
 }
 
-void CRenderer::Render(COverlay* o, int subtitleDepth)
+SRenderState CRenderer::GetRenderState(const COverlay* o, int subtitleDepth) const
 {
   SRenderState state;
   state.x = o->m_x;
@@ -310,6 +349,12 @@ void CRenderer::Render(COverlay* o, int subtitleDepth)
 
   state.x += GetStereoscopicDepth(static_cast<int>(std::lround(subtitleDepth * depthScale)));
 
+  return state;
+}
+
+void CRenderer::Render(COverlay* o, int subtitleDepth)
+{
+  auto state = GetRenderState(o, subtitleDepth);
   o->Render(state);
 }
 
@@ -481,6 +526,62 @@ void CRenderer::CreateSubtitlesStyle()
   m_overlayStyle->lineSpacing = settings->GetLineSpacing();
 }
 
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+bool CRenderer::UpdateHdrSubtitlePresentation()
+{
+  auto* aml = dynamic_cast<KODI::WINDOWING::AML::CWinSystemAmlogicGLESContext*>(
+      CServiceBroker::GetWinSystem());
+  if (!aml)
+    return false;
+
+  const int transfer = aml->GetGuiCompositeTransfer();
+  const bool limited = transfer != 0 && aml->UseLimitedColor();
+  const bool outputChanged = transfer != m_pgsTransfer || limited != m_pgsLimited;
+  if (!outputChanged && transfer != AVCOL_TRC_SMPTE2084)
+    return false;
+
+  const auto now = std::chrono::steady_clock::now();
+  if (!outputChanged && now < m_nextHdrSubtitlePoll)
+    return false;
+
+  // Poll only while a handled subtitle is visible,
+  // before the GUI decides whether to reuse the previous display plane.
+  m_nextHdrSubtitlePoll = now + std::chrono::milliseconds(100);
+  bool active = false;
+  bool preservePq = false;
+  if (transfer == AVCOL_TRC_SMPTE2084)
+  {
+    if (auto* gui = CServiceBroker::GetGUI())
+    {
+      static const std::string property{"adaptivehdrsubtitles.pgsactive"};
+      auto* home = gui->GetWindowManager().GetWindow(WINDOW_HOME);
+      active = home && home->GetProperty(property).asString() == "1";
+      if (active)
+        preservePq = home->GetProperty("adaptivehdrsubtitles.preservepqpgs").asString() == "1";
+    }
+  }
+
+  const float independentWhite = active ? aml->GetRequestedSubtitleWhite() : 0.0f;
+  const bool adaptivePgs = active && independentWhite > 0.0f && !preservePq;
+  const bool routeChanged = outputChanged || adaptivePgs != m_adaptivePgs;
+  if (routeChanged || (independentWhite > 0.0f) != (m_independentSubtitleWhite > 0.0f))
+  {
+    // Other presentation slots can share an overlay's texture ID. A cache
+    // miss makes Convert() recreate it from the original, unmodified palette.
+    ReleaseCache();
+  }
+  const bool redraw = routeChanged || active != m_hdrSubtitleActive ||
+                      independentWhite != m_independentSubtitleWhite ||
+                      aml->ShouldRetrySubtitleTarget();
+  m_independentSubtitleWhite = independentWhite;
+  m_pgsTransfer = transfer;
+  m_pgsLimited = limited;
+  m_hdrSubtitleActive = active;
+  m_adaptivePgs = adaptivePgs;
+  return redraw;
+}
+#endif
+
 void CRenderer::PrepareOverlays(int idx)
 {
   std::unique_lock lock(m_section);
@@ -494,6 +595,9 @@ void CRenderer::PrepareOverlays(int idx)
   bool doMarkDirty = false;
   bool hasImageSpu = false;
   bool hasLibassImages = false;
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+  bool hasHdrSubtitle = false;
+#endif
   for (auto& e : m_buffers[idx])
   {
     // Clear last frame's cached output; libass may have invalidated the
@@ -514,6 +618,14 @@ void CRenderer::PrepareOverlays(int idx)
     if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE) || o.IsOverlayType(DVDOVERLAY_TYPE_SPU))
     {
       hasImageSpu = true;
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+      if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
+      {
+        const auto& image = static_cast<const CDVDOverlayImage&>(o);
+        // Both ordinary PGS and PQ PGS can be displayed at GUI reference white.
+        hasHdrSubtitle |= image.m_isPgs && !image.palette.empty();
+      }
+#endif
       if (o.m_textureid == 0)
         doMarkDirty = true;
       continue;
@@ -544,6 +656,11 @@ void CRenderer::PrepareOverlays(int idx)
       doMarkDirty = true;
     }
   }
+
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+  if (hasHdrSubtitle || hasLibassImages)
+    doMarkDirty |= UpdateHdrSubtitlePresentation();
+#endif
 
   // PGS/DVB/SPU disappearance: arrival is caught by m_textureid==0 in
   // the loop above. Without this, a PGS subtitle ending leaves its
@@ -632,10 +749,14 @@ std::shared_ptr<COverlay> CRenderer::Convert(SElement& e)
 
   if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE))
   {
-    const CDVDOverlayImage& image = static_cast<CDVDOverlayImage&>(o);
+    const auto& image = static_cast<const CDVDOverlayImage&>(o);
     // an sdr pgs is drawn like an authored pq one, at the video's sdr white
-    if (image.m_isSDRPgs && m_compositeVideo.transfer == AVCOL_TRC_SMPTE2084 &&
-        m_compositeVideo.sdrWhite > 0.0f)
+    bool useVideoWhite = image.m_isSDRPgs && m_compositeVideo.transfer == AVCOL_TRC_SMPTE2084 &&
+                         m_compositeVideo.sdrWhite > 0.0f;
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+    useVideoWhite = useVideoWhite && m_independentSubtitleWhite <= 0.0f;
+#endif
+    if (useVideoWhite)
     {
       // linear bt.709 to bt.2020 primaries, ITU-R BT.2087
       constexpr float BT709_TO_2020[3][3] = {
@@ -671,6 +792,10 @@ std::shared_ptr<COverlay> CRenderer::Convert(SElement& e)
       pq.m_isHDROverlay = true;
       r = COverlay::Create(pq, m_rs);
     }
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+    else if (m_adaptivePgs && image.m_isHDROverlay && !image.palette.empty())
+      r = std::make_shared<COverlayTextureGLES>(image, m_rs, true);
+#endif
     else
       r = COverlay::Create(image, m_rs);
   }

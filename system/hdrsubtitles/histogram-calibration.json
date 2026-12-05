@@ -1,0 +1,109 @@
+{
+  "platform": {
+    "model": "Ugoos AM9 Pro",
+    "compatible": "amlogic, s6",
+    "build_id": "62b6b20120b06153d5b49fac1f4e95cbd7c0fd50",
+    "restore_s6_histogram": true
+  },
+  "routes": [
+    {
+      "codec": "hevc",
+      "width": 3840,
+      "height": 2160,
+      "output_width": 3840,
+      "output_height": 2160,
+      "refresh_hz": [
+        23.95,
+        24.05
+      ],
+      "hist_pow": 2,
+      "layout_bins": 64,
+      "valid_code_min": 0,
+      "valid_code_max": 255,
+      "input_profile": "hdr10",
+      "hdmi_output": "hdr10-gamma_st2084",
+      "pq_code_black": 16,
+      "pq_code_span": 219,
+      "correct_mean": true,
+      "source": "hardware_luma"
+    },
+    {
+      "codec": "hevc",
+      "width": 3840,
+      "height": 2160,
+      "output_width": 3840,
+      "output_height": 2160,
+      "refresh_hz": [
+        23.95,
+        24.05
+      ],
+      "hist_pow": 2,
+      "layout_bins": 64,
+      "valid_code_min": 0,
+      "valid_code_max": 255,
+      "input_profile": "hdr10plus",
+      "hdmi_output": "hdr10-gamma_st2084",
+      "pq_code_black": 16,
+      "pq_code_span": 219,
+      "correct_mean": true,
+      "source": "hardware_luma"
+    },
+    {
+      "codec": "hevc",
+      "width": 3840,
+      "height": 2160,
+      "output_width": 3840,
+      "output_height": 2160,
+      "refresh_hz": [
+        23.95,
+        24.05
+      ],
+      "hist_pow": 2,
+      "layout_bins": 64,
+      "valid_code_min": 0,
+      "valid_code_max": 255,
+      "input_profile": "dolbyvision",
+      "hdmi_output": "dolbyvision-std",
+      "pq_code_black": 0,
+      "pq_code_span": 255,
+      "correct_mean": false,
+      "dv": {
+        "profile": 8,
+        "compat_id": 1,
+        "bl_present": true,
+        "el_present": false,
+        "rpu_present": true
+      },
+      "source": "hardware_luma"
+    },
+    {
+      "codec": "hevc",
+      "width": 3840,
+      "height": 2160,
+      "output_width": 3840,
+      "output_height": 2160,
+      "refresh_hz": [
+        23.95,
+        24.05
+      ],
+      "hist_pow": 2,
+      "layout_bins": 64,
+      "valid_code_min": 0,
+      "valid_code_max": 255,
+      "input_profile": "dolbyvision",
+      "hdmi_output": "dolbyvision-std",
+      "pq_code_black": 0,
+      "pq_code_span": 255,
+      "correct_mean": false,
+      "dv": {
+        "profile": 7,
+        "bl_present": true,
+        "el_present": true,
+        "rpu_present": true
+      },
+      "structure": "st-dl",
+      "requires_fel": true,
+      "source": "hardware_dv_plane"
+    }
+  ]
+}

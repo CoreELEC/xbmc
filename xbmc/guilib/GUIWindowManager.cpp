@@ -106,6 +106,7 @@ constexpr int MAX_BUFFER_AGE = 10;
 #include "dialogs/GUIDialogSmartPlaylistEditor.h"
 #include "dialogs/GUIDialogSmartPlaylistRule.h"
 #include "dialogs/GUIDialogSubMenu.h"
+#include "dialogs/GUIDialogSubtitleStream.h"
 #include "dialogs/GUIDialogVolumeBar.h"
 #include "dialogs/GUIDialogYesNo.h"
 #include "music/dialogs/GUIDialogSongInfo.h"
@@ -335,7 +336,7 @@ void CGUIWindowManager::CreateWindows()
   Add(new CGUIDialogVideoManagerExtras);
   Add(new CGUIDialogSelect(WINDOW_DIALOG_SELECT_VIDEO_STREAM));
   Add(new CGUIDialogSelect(WINDOW_DIALOG_SELECT_AUDIO_STREAM));
-  Add(new CGUIDialogSelect(WINDOW_DIALOG_SELECT_SUBTITLE_STREAM));
+  Add(new CGUIDialogSubtitleStream);
 
   Add(new CGUIDialogTextViewer);
   Add(new CGUIWindowFullScreen);

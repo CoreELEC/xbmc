@@ -18,6 +18,7 @@
 #include "windowing/WinSystem.h"
 
 #include <atomic>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <vector>
@@ -193,6 +194,7 @@ namespace OVERLAY {
     };
 
     void Render(COverlay* o, int subtitleDepth = 0);
+    SRenderState GetRenderState(const COverlay* o, int subtitleDepth) const;
     std::shared_ptr<COverlay> Convert(SElement& e);
     // Build a COverlay (cached or freshly created) from the libass output
     // already produced by PrepareOverlays. Does not call ass_render_frame.
@@ -203,6 +205,16 @@ namespace OVERLAY {
     void Release(std::vector<SElement>& list);
     void ReleaseCache();
     void ReleaseUnused();
+
+#if defined(HAS_GLES) && defined(HAS_LIBAMCODEC)
+    bool UpdateHdrSubtitlePresentation();
+    float m_independentSubtitleWhite{0.0f};
+    std::chrono::steady_clock::time_point m_nextHdrSubtitlePoll{};
+    int m_pgsTransfer{-1};
+    bool m_pgsLimited{false};
+    bool m_hdrSubtitleActive{false};
+    bool m_adaptivePgs{false};
+#endif
 
     /*!
      * \brief Load and store settings locally
