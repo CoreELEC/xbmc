@@ -32,6 +32,8 @@ public:
   virtual bool IsClockHeld() { return false; }
   //! Whether the clock starts after a seek, once per start
   virtual bool TakeSeekStart() { return false; }
+  //! The pts in ms before which a start is muted, once per start
+  virtual bool TakeStartLimit(double& pts) { return false; }
   //! 0 without a clock sync phase, -1 while it is pending, else the id of the published phase.
   //! `shift` is the sum in ms of the clock moves by phase shifts. The call marks them as followed.
   //! Clock moves by whole multiples of `period` in ms keep the display sync, 0 if none.

@@ -11,6 +11,7 @@
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include "cores/AudioEngine/Interfaces/AEStream.h"
 #include "cores/AudioEngine/Utils/AEChannelInfo.h"
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "threads/CriticalSection.h"
 
 #include <atomic>
@@ -49,6 +50,7 @@ public:
   void SetSyncErrorCorrection(double correction);
   bool TakeHandedOverSyncError(bool& exact);
   void SetSeekStart(bool seekStart);
+  void SetStartLimit(double pts);
 
   /*!
    * \brief Returns the resample ratio, or 0.0 if unknown/invalid
@@ -65,6 +67,7 @@ public:
   bool IsClockPaused() override;
   bool IsClockHeld() override;
   bool TakeSeekStart() override;
+  bool TakeStartLimit(double& pts) override;
   int FollowSyncPhase(double& shift, double& period) override;
   bool GetDisplayPeriod(double& period, bool& whole) override;
   bool TakeSyncShiftCommit() override;
@@ -80,6 +83,7 @@ protected:
   bool m_syncErrorHandedOver{false};
   bool m_exactHandover{false};
   std::atomic<bool> m_seekStart{false};
+  std::atomic<double> m_startLimit{DVD_NOPTS_VALUE};
   double m_resampleRatio = 0.0; // invalid
   CCriticalSection m_critSection;
 
