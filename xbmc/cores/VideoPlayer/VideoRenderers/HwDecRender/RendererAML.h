@@ -52,7 +52,7 @@ public:
 
 private:
   void Reset();
-  std::shared_ptr<CAMLCodec> QueueFrame(int index, bool setVideoRect);
+  std::shared_ptr<CAMLCodec> QueueFrame(int index, bool setVideoRect, bool* drop = nullptr);
 
   static const int m_numRenderBuffers = NUM_BUFFERS;
 
@@ -64,6 +64,7 @@ private:
   } m_buffers[m_numRenderBuffers];
 
   uint64_t m_prevVPts;
+  std::weak_ptr<CAMLCodec> m_prevCodec;
   uint64_t m_hdrGuiOwner{0};
   bool m_bConfigured;
 
