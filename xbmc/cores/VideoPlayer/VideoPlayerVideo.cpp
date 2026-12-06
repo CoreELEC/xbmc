@@ -365,7 +365,8 @@ void CVideoPlayerVideo::Process()
     std::shared_ptr<CDVDMsg> pMsg;
     MsgQueueReturnCode ret = GetMessage(pMsg, timeout, iPriority);
 
-    onlyPrioMsgs = false;
+    // a packet decoded over a held picture releases it unrendered
+    onlyPrioMsgs = m_outputSate == OUTPUT_AGAIN && m_picture.videoBuffer;
 
     if (MSGQ_IS_ERROR(ret))
     {
@@ -941,7 +942,9 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
                   diCompensation / (DVD_TIME_BASE / 1000), DI_PIPELINE_FIELDS, m_fFrameRate);
       }
 
-      msg.timestamp = hasTimestamp ? (pts + m_renderManager.GetDelay() * 1000 + diCompensation) : DVD_NOPTS_VALUE;
+      msg.timestamp = hasTimestamp
+                          ? (m_picture.pts + m_renderManager.GetDelay() * 1000 + diCompensation)
+                          : DVD_NOPTS_VALUE;
       m_messageParent.Put(std::make_shared<CDVDMsgType<SStartMsg>>(CDVDMsg::PLAYER_STARTED, msg));
     }
 

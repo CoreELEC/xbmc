@@ -54,7 +54,7 @@ CVideoPlayerAudio::CVideoPlayerAudio(CDVDClock* pClock,
     m_audioSink(pClock)
 {
   m_pClock = pClock;
-  m_audioClock = 0;
+  m_audioClock = DVD_NOPTS_VALUE;
   m_speed = DVD_PLAYSPEED_NORMAL;
   m_stalled = true;
   m_paused = false;
@@ -128,7 +128,7 @@ void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAu
   if (hints.samplerate != m_streaminfo.samplerate)
     SwitchCodecIfNeeded();
 
-  m_audioClock = 0;
+  m_audioClock = DVD_NOPTS_VALUE;
   m_stalled = m_messageQueue.GetPacketCount(CDVDMsg::DEMUXER_PACKET) == 0;
 
   m_prevsynctype = -1;
@@ -264,7 +264,9 @@ void CVideoPlayerAudio::Process()
     if (m_syncState == IDVDStreamPlayer::SYNC_STARTING ||              /* when not started */
         m_processInfo.IsTempoAllowed(static_cast<float>(m_speed)/DVD_PLAYSPEED_NORMAL) ||
         m_speed <  DVD_PLAYSPEED_PAUSE  || /* when rewinding */
-        (m_speed >  DVD_PLAYSPEED_NORMAL && m_audioClock < m_pClock->GetClock())) /* when behind clock in ff */
+        (m_speed >  DVD_PLAYSPEED_NORMAL &&
+         (m_audioClock == DVD_NOPTS_VALUE ||
+          m_audioClock < m_pClock->GetClock()))) /* when behind clock in ff */
       priority = 0;
 
     if (m_syncState == IDVDStreamPlayer::SYNC_WAITSYNC)
@@ -328,16 +330,24 @@ void CVideoPlayerAudio::Process()
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_RESYNC))
     { //player asked us to set internal clock
-      double pts = std::static_pointer_cast<CDVDMsgDouble>(pMsg)->m_value;
+      const SResyncMsg resync{std::static_pointer_cast<CDVDMsgType<SResyncMsg>>(pMsg)->m_value};
+      double pts = resync.clock;
       CLog::Log(LOGDEBUG, LOGAUDIO, "CVideoPlayerAudio - CDVDMsg::GENERAL_RESYNC({:.3f} level: {:d} cache:{:.3f}",
                 pts / DVD_TIME_BASE, m_messageQueue.GetLevel(), m_audioSink.GetDelay() / DVD_TIME_BASE);
 
       double delay = m_audioSink.GetDelay();
-      if (pts > m_audioClock - delay + 0.5 * DVD_TIME_BASE)
+      if (m_audioClock != DVD_NOPTS_VALUE && pts > m_audioClock - delay + 0.5 * DVD_TIME_BASE)
       {
         m_audioSink.Flush();
+        if (audioframe.nb_frames > audioframe.framesOut)
+          m_audioClock += audioframe.duration * (audioframe.nb_frames - audioframe.framesOut) /
+                          audioframe.nb_frames;
+        audioframe.nb_frames = 0;
       }
-      m_audioClock = pts + delay;
+      // a stream that has stamped no frame yet starts where the player places it
+      if (m_audioClock == DVD_NOPTS_VALUE)
+        m_audioClock = pts + delay;
+      m_audioSink.SetSeekStart(resync.seekStart);
       if (m_speed != DVD_PLAYSPEED_PAUSE)
         m_audioSink.Resume();
       m_syncState = IDVDStreamPlayer::SYNC_INSYNC;
@@ -349,7 +359,7 @@ void CVideoPlayerAudio::Process()
         m_pAudioCodec->Reset();
       m_audioSink.Flush();
       m_stalled = true;
-      m_audioClock = 0;
+      m_audioClock = DVD_NOPTS_VALUE;
       audioframe.nb_frames = 0;
       m_syncState = IDVDStreamPlayer::SYNC_STARTING;
     }
@@ -358,7 +368,7 @@ void CVideoPlayerAudio::Process()
       bool sync = std::static_pointer_cast<CDVDMsgBool>(pMsg)->m_value;
       m_audioSink.Flush();
       m_stalled = true;
-      m_audioClock = 0;
+      m_audioClock = DVD_NOPTS_VALUE;
       audioframe.nb_frames = 0;
 
       if (sync)
@@ -428,6 +438,7 @@ void CVideoPlayerAudio::Process()
           m_audioSink.Flush();
           audioframe.nb_frames = 0;
         }
+        m_audioClock = DVD_NOPTS_VALUE;
         m_syncState = IDVDStreamPlayer::SYNC_STARTING;
         continue;
       }
@@ -544,8 +555,10 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
   if (m_synctype == SYNC_DISCON)
   {
     double syncerror = m_audioSink.GetSyncError();
+    // a late start the engine left to the clock is applied at any size
+    const bool handedOver{m_audioSink.TakeHandedOverSyncError()};
 
-    if (std::abs(syncerror) > DVD_MSEC_TO_TIME(m_disconAdjustTimeMs))
+    if (handedOver || std::abs(syncerror) > DVD_MSEC_TO_TIME(m_disconAdjustTimeMs))
     {
       double correction = m_pClock->ErrorAdjust(syncerror, "CVideoPlayerAudio::OutputPacket");
       if (correction != 0)
@@ -562,7 +575,8 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
   int framesOutput = m_audioSink.AddPackets(audioframe);
 
   // guess next pts
-  m_audioClock += audioframe.duration * ((double)framesOutput / audioframe.nb_frames);
+  if (m_audioClock != DVD_NOPTS_VALUE)
+    m_audioClock += audioframe.duration * ((double)framesOutput / audioframe.nb_frames);
 
   audioframe.framesOut += framesOutput;
 
