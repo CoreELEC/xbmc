@@ -68,6 +68,7 @@ double CDVDClock::GetClock(bool interpolated /*= true*/)
 
 double CDVDClock::GetClock(double& absolute, bool interpolated /*= true*/)
 {
+  std::unique_lock critLock(m_critSection);
   int64_t current = m_videoRefClock->GetTime(interpolated);
 
   std::unique_lock lock(m_systemsection);
@@ -116,6 +117,12 @@ bool CDVDClock::IsPaused() const
 {
   std::unique_lock lock(m_critSection);
   return m_pauseClock != 0;
+}
+
+bool CDVDClock::IsHeld() const
+{
+  std::unique_lock lock(m_critSection);
+  return m_paused;
 }
 
 void CDVDClock::Advance(double time)
