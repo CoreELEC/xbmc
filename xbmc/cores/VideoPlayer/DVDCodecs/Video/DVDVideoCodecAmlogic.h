@@ -36,13 +36,15 @@ class CAMLVideoBuffer : public CVideoBuffer
 public:
   CAMLVideoBuffer(int id) : CVideoBuffer(id) {};
   void Set(CDVDVideoCodecAmlogic *codec, std::shared_ptr<CAMLCodec> amlcodec, uint64_t omxPts, int amlDuration, uint32_t bufferIndex,
-           uint32_t metadataToken, AMLFrameMetadataPtr metadata, float sdrWhite, float sdrGamma)
+           bool progressive, uint32_t metadataToken, AMLFrameMetadataPtr metadata, float sdrWhite,
+           float sdrGamma)
   {
     m_codec = codec;
     m_amlCodec = amlcodec;
     m_omxPts = omxPts;
     m_amlDuration = amlDuration;
     m_bufferIndex = bufferIndex;
+    m_progressive = progressive;
     m_metadataToken = metadataToken;
     m_metadata = std::move(metadata);
     m_sdrWhite = sdrWhite;
@@ -54,6 +56,7 @@ public:
   uint64_t m_omxPts;
   int m_amlDuration;
   uint32_t m_bufferIndex;
+  bool m_progressive{false};
   uint32_t m_metadataToken{0};
   AMLFrameMetadataPtr m_metadata;
   float m_sdrWhite{0.0f};
@@ -144,4 +147,11 @@ private:
   AMLFrameMetadataPtr m_lastMeta;
   AMLFrameMetadataPtr m_frameMeta;
   CAMLFrameMetadataSequencer m_metadataSequencer;
+  struct DropRange
+  {
+    double startDts{DVD_NOPTS_VALUE};
+    double endDts{DVD_NOPTS_VALUE};
+  };
+  // the dts range of each run of packets added under a drop request, open while the run lasts
+  std::vector<DropRange> m_dropRanges;
 };
