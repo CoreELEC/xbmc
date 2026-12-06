@@ -25,6 +25,7 @@
 #include <list>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 #include "PlatformDefs.h"
 
@@ -103,6 +104,8 @@ public:
 
   int GetSkippedFrames()  { return m_QueueSkip; }
   void DisplayReset() { m_displayReset = true; }
+  //! Any thread: a display mode was applied, so the next FrameMove reads its refresh rate again
+  void OnResetDisplay() { m_displayFpsStale = true; }
 
   bool Configure(const VideoPicture& picture, float fps, unsigned int orientation, int buffers = 0);
   bool AddVideoPicture(const VideoPicture& picture, volatile std::atomic_bool& bStop, EINTERLACEMETHOD deintMethod, bool wait);
@@ -147,6 +150,14 @@ public:
    */
   double GetDisplayLatency() const { return m_displayLatency; }
 
+  /**
+   * The time in ms from the release of the start picture to its scan-out, without the video
+   * delay; 100 until a renderer is configured or when it does not know its present latency,
+   * empty while a refresh switch is pending that can apply before the clock starts, or the
+   * display fps is stale after a display reset
+   */
+  std::optional<double> GetReleaseLead();
+
   void SetVideoSettings(const CVideoSettings& settings);
 
 protected:
@@ -169,6 +180,15 @@ protected:
   void ServiceVideoCaptures();
 
   void UpdateLatencyTweak();
+  //! The picture gate of a refresh switch: software decode, or the hardware decoder has started
+  //! its output or timed out since the trigger
+  bool IsSwitchGateOpen() const;
+  //! Render thread: reads the refresh rate of the display mode when the mode changes or is applied
+  //! again
+  void UpdateDisplayFps();
+  //! Release lead in ms of the picture at `index` without the video delay and the per-frame
+  //! adjustment; needs m_pRenderer and m_presentlock
+  double CalcReleaseLead(int index);
   void CheckEnableClockSync();
 
   //! The vsync thread picks and presents; the render loop draws the frame it last presented
@@ -185,7 +205,7 @@ protected:
   mutable CCriticalSection m_statelock;
   CCriticalSection m_presentlock;
   CCriticalSection m_datalock;
-  bool m_bTriggerUpdateResolution = false;
+  std::atomic_bool m_bTriggerUpdateResolution{false};
   bool m_bRenderGUI = true;
   bool m_renderedDebugOverlay = false;
   bool m_renderDebug = false;
@@ -223,6 +243,12 @@ protected:
   std::atomic<double> m_latencyTweak{0.0};
   /// Display latency updated in PrepareNextRender in DVD clock units, includes m_latencyTweak
   std::atomic<double> m_displayLatency = 0.0;
+  //! Set by the render thread, read by any thread: the refresh rate of the display mode
+  std::atomic<double> m_displayFps{0.0};
+  //! Render thread: the display mode m_displayFps was read from
+  RESOLUTION m_displayFpsResolution{RES_INVALID};
+  //! Set by any thread at a mode apply, cleared by the render thread when it reads m_displayFps
+  std::atomic_bool m_displayFpsStale{true};
   std::atomic_int m_videoDelay = {};
 
   int m_QueueSize = 2;
@@ -254,6 +280,11 @@ protected:
   bool m_forceNext = false;
   int m_presentsource = -1;
   int m_presentsourcePast = -1;
+  //! Under m_presentlock: the start picture a forced pick queued, -1 until a start queues one
+  int m_startSource{-1};
+  //! Under m_presentlock: the vsync presenter handed the start picture to the plane, the renderer
+  //! kept it and the decoder reported it as a progressive frame, which the kernel shows by itself
+  bool m_startShowsAlone{false};
   XbmcThreads::ConditionVariable m_presentevent;
   CEvent m_flushEvent;
   CEvent m_initEvent;

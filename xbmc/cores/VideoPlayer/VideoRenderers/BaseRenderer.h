@@ -98,6 +98,14 @@ public:
   virtual bool PresentFrame(int index) { return false; }
   //! Makes the vsync thread run a step now instead of at the next vsync
   virtual void WakeVsyncPresent() {}
+  //! Vsyncs from the release of a frame to its scan-out, -1 when unknown
+  virtual int GetPresentLatency() const { return -1; }
+  //! Milliseconds a stage after the release (a deinterlacer) holds the frame before the one at
+  //! `index` until that one is released, known for the next frame to queue and the last queued
+  virtual double GetPresentHold(int index) const { return 0.0; }
+  //! True if the decoder reported the frame at `index` as a progressive frame, false for a field
+  //! or a frame with no field reported
+  virtual bool IsProgressiveFrame(int index) const { return false; }
   // Render info, can be called before configure
   virtual CRenderInfo GetRenderInfo() { return CRenderInfo(); }
   virtual void Update() = 0;
