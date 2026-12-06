@@ -923,6 +923,7 @@ bool CVideoPlayer::IsPlaying() const
 void CVideoPlayer::OnStartup()
 {
   m_syncStartPtsWait.reset();
+  m_startHeldForLead = false;
   m_CurrentVideo.Clear();
   m_CurrentAudio.Clear();
   m_CurrentSubtitle.Clear();
@@ -1588,6 +1589,7 @@ void CVideoPlayer::Prepare()
   m_CurrentRadioRDS.hint.Clear();
   m_CurrentAudioID3.hint.Clear();
   m_SpeedState.Reset(DVD_NOPTS_VALUE);
+  m_seekStart = false;
   m_offset_pts = 0;
   m_CurrentAudio.lastdts = DVD_NOPTS_VALUE;
   m_CurrentVideo.lastdts = DVD_NOPTS_VALUE;
@@ -1979,6 +1981,13 @@ void CVideoPlayer::Process()
       if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
           m_State.menuType == MenuType::NATIVE &&
           ShouldWaitForSync(std::chrono::steady_clock::now()))
+      {
+        CThread::Sleep(10ms);
+        continue;
+      }
+
+      // a start held for the release lead keeps its queues; the hold ends on its own events
+      if (m_startHeldForLead)
       {
         CThread::Sleep(10ms);
         continue;
@@ -2615,8 +2624,14 @@ void CVideoPlayer::HandlePlaySpeed()
     const bool syncVideo = m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_WAITSYNC &&
                            (m_CurrentVideo.avsync == CCurrentStream::AV_SYNC_CONT ||
                             m_CurrentAudio.syncState == IDVDStreamPlayer::SYNC_INSYNC);
-    const bool deferNoPts = ShouldDeferSync(video && audio && !syncAudio && !syncVideo,
-                                            std::chrono::steady_clock::now());
+    const bool ready = video && audio && !syncAudio && !syncVideo;
+    const bool deferNoPts = ShouldDeferSync(ready, std::chrono::steady_clock::now());
+    // the clock waits until the release lead holds for the display mode video starts on
+    const bool videoStart = ready && m_CurrentVideo.starttime != DVD_NOPTS_VALUE &&
+                            m_CurrentVideo.packets > 0 && m_playSpeed != DVD_PLAYSPEED_PAUSE;
+    const std::optional<double> releaseLead =
+        videoStart ? m_renderManager.GetReleaseLead() : std::nullopt;
+    m_startHeldForLead = videoStart && !releaseLead;
 
     if (syncAudio)
     {
@@ -2624,7 +2639,10 @@ void CVideoPlayer::HandlePlaySpeed()
       m_CurrentAudio.syncState = IDVDStreamPlayer::SYNC_INSYNC;
       m_CurrentAudio.avsync = CCurrentStream::AV_SYNC_NONE;
       m_VideoPlayerAudio->SendMessage(
-          std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, m_clock.GetClock()), 1);
+          std::make_shared<CDVDMsgType<SResyncMsg>>(
+              CDVDMsg::GENERAL_RESYNC, SResyncMsg{m_clock.GetClock(), false, DVD_NOPTS_VALUE}),
+          1);
+      m_seekStart = false;
     }
     else if (syncVideo)
     {
@@ -2634,8 +2652,9 @@ void CVideoPlayer::HandlePlaySpeed()
       m_CurrentVideo.starttimePending = false;
       m_VideoPlayerVideo->SendMessage(
           std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, m_clock.GetClock()), 1);
+      m_seekStart = false;
     }
-    else if (video && audio && !deferNoPts)
+    else if (video && audio && !deferNoPts && !m_startHeldForLead)
     {
       double clock = 0;
       if (m_CurrentAudio.syncState == IDVDStreamPlayer::SYNC_WAITSYNC)
@@ -2644,6 +2663,12 @@ void CVideoPlayer::HandlePlaySpeed()
       if (m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_WAITSYNC)
         CLog::Log(LOGDEBUG, "VideoPlayer::Sync - Video - pts: {:.3f}, cache: {:.3f}, totalcache: {:.3f}, packets:{:d} level:{:d}",
                              m_CurrentVideo.starttime / DVD_TIME_BASE, m_CurrentVideo.cachetime / DVD_TIME_BASE, m_CurrentVideo.cachetotal / DVD_TIME_BASE, m_CurrentVideo.packets, m_processInfo->GetLevelVQ());
+
+      // a live stream joined between keyframes carries audio from before the first picture
+      double audioStart{DVD_NOPTS_VALUE};
+      if (m_pInputStream->IsRealtime() && !m_seekStart &&
+          m_CurrentVideo.starttime != DVD_NOPTS_VALUE && m_CurrentVideo.packets > 0)
+        audioStart = m_CurrentVideo.starttime;
 
       if (m_CurrentVideo.starttime != DVD_NOPTS_VALUE && m_CurrentVideo.packets > 0 &&
           m_playSpeed == DVD_PLAYSPEED_PAUSE)
@@ -2659,9 +2684,9 @@ void CVideoPlayer::HandlePlaySpeed()
 
         if (m_CurrentVideo.starttime != DVD_NOPTS_VALUE && (m_CurrentVideo.packets > 0))
         {
-          if (m_CurrentVideo.starttime - m_CurrentVideo.cachetotal < clock)
+          if (m_CurrentVideo.starttime - DVD_MSEC_TO_TIME(*releaseLead) < clock)
           {
-            clock = m_CurrentVideo.starttime - m_CurrentVideo.cachetotal;
+            clock = m_CurrentVideo.starttime - DVD_MSEC_TO_TIME(*releaseLead);
           }
           else if (m_CurrentVideo.starttime > m_CurrentAudio.starttime &&
                    !m_pInputStream->IsRealtime())
@@ -2669,16 +2694,16 @@ void CVideoPlayer::HandlePlaySpeed()
             const int audioLevel = m_VideoPlayerAudio->GetLevel();
             const double audioTimeMs = m_messageQueueTimeSize * 1000.0 * audioLevel / 100.0;
             const double maxAudioTime = clock + DVD_MSEC_TO_TIME(audioTimeMs);
-            if ((m_CurrentVideo.starttime - m_CurrentVideo.cachetotal) > maxAudioTime)
+            if ((m_CurrentVideo.starttime - DVD_MSEC_TO_TIME(*releaseLead)) > maxAudioTime)
               clock = maxAudioTime;
             else
-              clock = m_CurrentVideo.starttime - m_CurrentVideo.cachetotal;
+              clock = m_CurrentVideo.starttime - DVD_MSEC_TO_TIME(*releaseLead);
           }
         }
       }
       else if (m_CurrentVideo.starttime != DVD_NOPTS_VALUE && m_CurrentVideo.packets > 0)
       {
-        clock = m_CurrentVideo.starttime - m_CurrentVideo.cachetotal;
+        clock = m_CurrentVideo.starttime - DVD_MSEC_TO_TIME(*releaseLead);
       }
 
       m_syncStartPtsWait.reset();
@@ -2689,7 +2714,10 @@ void CVideoPlayer::HandlePlaySpeed()
       m_CurrentVideo.avsync = CCurrentStream::AV_SYNC_NONE;
       m_CurrentVideo.starttimePending = false;
       m_VideoPlayerAudio->SendMessage(
-          std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, clock), 1);
+          std::make_shared<CDVDMsgType<SResyncMsg>>(CDVDMsg::GENERAL_RESYNC,
+                                                    SResyncMsg{clock, m_seekStart, audioStart}),
+          1);
+      m_seekStart = false;
       m_VideoPlayerVideo->SendMessage(
           std::make_shared<CDVDMsgDouble>(CDVDMsg::GENERAL_RESYNC, clock), 1);
       SetCaching(CACHESTATE_DONE);
@@ -2715,24 +2743,12 @@ void CVideoPlayer::HandlePlaySpeed()
         m_State.streamsReady = true;
       }
     }
-    else
-    {
-      // exceptions for which stream players won't start properly
-      // 1. videoplayer has not detected a keyframe within length of demux buffers
-      if (m_CurrentAudio.id >= 0 && m_CurrentVideo.id >= 0 &&
-          !m_VideoPlayerAudio->AcceptsData() &&
-          m_CurrentVideo.syncState == IDVDStreamPlayer::SYNC_STARTING &&
-          m_VideoPlayerVideo->IsStalled() &&
-          m_CurrentVideo.packets > 10)
-      {
-        m_VideoPlayerAudio->AcceptsData();
-        CLog::Log(LOGWARNING, "VideoPlayer::Sync - stream player video does not start, flushing buffers");
-        FlushBuffers(DVD_NOPTS_VALUE, true, true);
-      }
-    }
   }
   else
+  {
     m_syncStartPtsWait.reset();
+    m_startHeldForLead = false;
+  }
 
   // handle ff/rw
   if (m_playSpeed != DVD_PLAYSPEED_NORMAL && m_playSpeed != DVD_PLAYSPEED_PAUSE)
@@ -3541,6 +3557,7 @@ void CVideoPlayer::HandleMessages()
         m_State.lastSeek = m_clock.GetAbsoluteClock();
 
         FlushBuffers(start, accurate, msg.GetSync());
+        m_seekStart = msg.GetSync();
         CLog::Log(LOGDEBUG, LOGVIDEO, "CVideoPlayer::HandleMessages: flush buffers: dts:{:.3f} lastSeek:{:.3f} clock:{:.3f}", start / 1000000., m_State.lastSeek / 1000000.0, m_clock.GetClock() / 1000000.0);
       }
       else if (m_pDemuxer)
@@ -3553,6 +3570,7 @@ void CVideoPlayer::HandleMessages()
         m_State.dts = start;
 
         FlushBuffers(start, false, true);
+        m_seekStart = true;
         if (m_playSpeed != DVD_PLAYSPEED_PAUSE)
         {
           SetPlaySpeed(DVD_PLAYSPEED_NORMAL);
@@ -3589,6 +3607,7 @@ void CVideoPlayer::HandleMessages()
       const auto FinishChapterSeek = [this, &offset, &start, &newChapter, &seekDone, beforeSeek]()
       {
         FlushBuffers(start, true, true);
+        m_seekStart = true;
         if (start != DVD_NOPTS_VALUE)
         {
           if (m_pSubtitleDemuxer)
@@ -4419,7 +4438,12 @@ float CVideoPlayer::GetCachePercentage() const
 void CVideoPlayer::SetAVDelay(float fValue)
 {
   m_processInfo->GetVideoSettingsLocked().SetAudioDelay(fValue);
-  m_renderManager.SetDelay(static_cast<int>(fValue * 1000.0f));
+  m_renderManager.SetDelay(static_cast<int>(std::lround(fValue * 1000.0f)));
+}
+
+void CVideoPlayer::CommitAVDelay()
+{
+  m_renderManager.CommitDelay();
 }
 
 float CVideoPlayer::GetAVDelay()
@@ -5172,6 +5196,8 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
 void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
 {
   m_syncStartPtsWait.reset();
+  m_startHeldForLead = false;
+  m_seekStart = false;
   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
 
   double startpts;
@@ -5243,7 +5269,8 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
     msg->Wait(m_bStop, 0);
 
     // purge any pending PLAYER_STARTED messages
-    m_messenger.Flush(CDVDMsg::PLAYER_STARTED);
+    if (sync)
+      m_messenger.Flush(CDVDMsg::PLAYER_STARTED);
 
     // we should now wait for init cache
     SetCaching(CACHESTATE_FLUSH);
@@ -6481,7 +6508,8 @@ void CVideoPlayer::SetVideoSettings(CVideoSettings& settings)
 {
   m_processInfo->SetVideoSettings(settings);
   m_renderManager.SetVideoSettings(settings);
-  m_renderManager.SetDelay(static_cast<int>(settings.m_AudioDelay * 1000.0f));
+  m_renderManager.SetDelay(static_cast<int>(std::lround(settings.m_AudioDelay * 1000.0f)));
+  m_renderManager.CommitDelay();
   m_renderManager.SetSubtitleVerticalPosition(settings.m_subtitleVerticalPosition,
                                               settings.m_subtitleVerticalPositionSave);
   m_VideoPlayerVideo->EnableSubtitle(settings.m_SubtitleOn);
@@ -6676,6 +6704,7 @@ void CVideoPlayer::OnLostDisplay()
 
 void CVideoPlayer::OnResetDisplay()
 {
+  m_renderManager.OnResetDisplay();
   if (!m_displayLost)
     return;
 

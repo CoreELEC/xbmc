@@ -22,6 +22,12 @@
 #include "windowing/WinSystem.h"
 #include "windowing/amlogic/WinSystemAmlogic.h"
 
+namespace
+{
+// queued in one vsync, picked at the next and live one later
+constexpr int PLANE_PRESENT_VSYNCS = 2;
+} // namespace
+
 CRendererAML::CRendererAML()
  : m_prevVPts(DVD_NOPTS_VALUE)
  , m_bConfigured(false)
@@ -329,10 +335,12 @@ bool CRendererAML::WaitVsync()
       case CAMLCodec::VsyncWake::VSYNC:
       case CAMLCodec::VsyncWake::TIMEOUT:
         m_lastWakeVsync = wake == CAMLCodec::VsyncWake::VSYNC;
+        m_lastWake = m_lastWakeVsync ? VsyncPresentWake::VSYNC : VsyncPresentWake::TIMEOUT;
         // amvideo shows a released frame from the vsync after the release
         PublishReleasedFrame();
         return true;
       case CAMLCodec::VsyncWake::STEP:
+        m_lastWake = VsyncPresentWake::STEP;
         // a requested step leaves the GUI pacing as it is
         return true;
       case CAMLCodec::VsyncWake::HANDOVER:
@@ -353,6 +361,32 @@ void CRendererAML::WakeVsyncPresent()
   CAMLCodec::RequestVsyncStep();
 }
 
+int CRendererAML::GetPresentLatency() const
+{
+  // only the vsync presenter releases frames at the vsync
+  return m_vsyncPresent ? PLANE_PRESENT_VSYNCS : -1;
+}
+
+double CRendererAML::GetPresentHold(int index) const
+{
+  if (!m_vsyncPresent || index < 0)
+    return 0.0;
+
+  CAMLVideoBuffer* amli = dynamic_cast<CAMLVideoBuffer*>(m_buffers[index].videoBuffer);
+  if (!amli)
+    return 0.0;
+
+  // a released frame has handed its codec on
+  const std::shared_ptr<CAMLCodec> codec = amli->m_amlCodec ? amli->m_amlCodec : m_prevCodec.lock();
+  return codec ? codec->GetPresentHold(amli->m_bufferIndex) : 0.0;
+}
+
+bool CRendererAML::IsProgressiveFrame(int index) const
+{
+  CAMLVideoBuffer* amli = dynamic_cast<CAMLVideoBuffer*>(m_buffers[index].videoBuffer);
+  return amli && amli->m_progressive;
+}
+
 bool CRendererAML::PresentFrame(int index)
 {
   // the first frame of a new decoder is queued as a drop on live stream and never shows
@@ -371,5 +405,5 @@ bool CRendererAML::PresentFrame(int index)
 
   std::lock_guard<std::mutex> lock(m_pendingGeometryLock);
   m_pendingGeometry.swap(codec);
-  return true;
+  return !drop;
 }

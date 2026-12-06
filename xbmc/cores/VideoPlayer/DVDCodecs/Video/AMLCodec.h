@@ -89,6 +89,7 @@ public:
   void          SetVideoRate(int videoRate);
   uint64_t      GetOMXPts() const { return m_cur_pts; }
   uint32_t      GetBufferIndex() const { return m_bufferIndex; };
+  bool          IsProgressive() const { return m_progressive; }
   float         GetBufferLevel(int new_chunk, int &data_len, int &free_len, int &size);
   static float  OMXPtsToSeconds(int omxpts);
   static int    OMXDurationToNs(int duration);
@@ -96,6 +97,7 @@ public:
   int           ReleaseFrame(const uint32_t index, bool bDrop = false);
   bool          IsOpen() const { return m_opened; }
   bool          IsRealtimeStream() const { return m_processInfo.IsRealtimeStream(); }
+  double        GetPresentHold(uint32_t index);
 
   static int    PollFrame();
   static void   SetPollDevice(int device);
@@ -147,6 +149,17 @@ private:
   unsigned int  GetDecoderVideoRate();
   std::string   GetHDRStaticMetadata(bool dv_enable);
 
+  struct DequeuedFrame
+  {
+    uint32_t index{0};
+    uint64_t pts{0};
+    bool deinterlaced{false};
+    bool released{false};
+    bool drop{false};
+    // set only in m_lastQueued
+    double hold{0.0};
+  };
+
   DllLibAmCodec   *m_dll;
   std::atomic<bool> m_opened;
   bool             m_drain = false;
@@ -156,6 +169,7 @@ private:
   uint64_t         m_cur_pts;
   uint64_t         m_last_pts;
   uint32_t         m_bufferIndex;
+  bool             m_progressive{false};
 
   CRect            m_dst_rect;
   CRect            m_display_rect;
@@ -181,6 +195,9 @@ private:
 
   PosixFilePtr     m_amlVideoFile;
   std::mutex       m_amlVideoFileMutex;
+  std::deque<DequeuedFrame> m_dequeuedFrames;
+  //! Under m_amlVideoFileMutex: the frame queued last without a drop, with the hold it added
+  DequeuedFrame m_lastQueued;
   std::string      m_defaultVfmMap;
 
   static std::atomic_flag  m_pollSync;

@@ -26,6 +26,34 @@ public:
   virtual ~IAEClockCallback() = default;
   virtual double GetClock() = 0;
   virtual double GetClockSpeed() { return 1.0; }
+  //! Whether the player's clock is paused, as at a pause or a display loss
+  virtual bool IsClockPaused() { return false; }
+  //! Whether the player holds its clock while the display is lost
+  virtual bool IsClockHeld() { return false; }
+  //! Whether the clock starts after a seek, once per start
+  virtual bool TakeSeekStart() { return false; }
+  //! The pts in ms before which a start is muted, once per start
+  virtual bool TakeStartLimit(double& pts) { return false; }
+  //! 0 without a clock sync phase, -1 while it is pending, else the id of the published phase.
+  //! `shift` is the sum in ms of the clock moves by phase shifts. The call marks them as followed.
+  //! Clock moves by whole multiples of `period` in ms keep the display sync, 0 if none.
+  virtual int FollowSyncPhase(double& shift, double& period)
+  {
+    shift = 0.0;
+    period = 0.0;
+    return 0;
+  }
+  //! The period in ms of the pictures on the display, a refresh without a picture, and whether
+  //! clock moves keep them only by whole periods; false while it is unknown or the clock sync
+  //! phase is pending
+  virtual bool GetDisplayPeriod(double& period, bool& whole)
+  {
+    period = 0.0;
+    whole = false;
+    return false;
+  }
+  //! Whether the clock asks once to book the phase shifts not followed so far
+  virtual bool TakeSyncShiftCommit() { return false; }
 };
 
 class CAESyncInfo
@@ -44,6 +72,10 @@ public:
     SYNC_ADJUST
   };
   AESyncState state;
+  //! The error is one the engine left to the player's clock
+  bool syncErrorHandedOver{false};
+  //! The error handed over is for the clock to move by in full
+  bool exactHandover{false};
 };
 
 /**
