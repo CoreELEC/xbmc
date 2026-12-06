@@ -1,0 +1,312 @@
+msgid ""
+msgstr ""
+"Language: zh_CN\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "#42003"
+msgid "Brightness curve"
+msgstr "亮度曲线"
+
+msgctxt "#42004"
+msgid "Both curves use the same graphics white limits. Standard scales the scene input by prominence. Custom sets the scene levels at 50% and 90% of the range."
+msgstr "两条曲线共用图形参考白上下限。标准模式按突出度缩放场景输入；自定义模式可设置达到范围 50% 和 90% 的场景亮度。"
+
+msgctxt "#42005"
+msgid "Standard"
+msgstr "标准"
+
+msgctxt "#42006"
+msgid "Custom"
+msgstr "自定义"
+
+msgctxt "#42010"
+msgid "Maximum subtitle brightness for both curves, in nits. Enter a value above the minimum."
+msgstr "两种曲线共用的最高字幕亮度，单位为尼特。请输入高于最低亮度的数值。"
+
+msgctxt "#42011"
+msgid "Scene level at 50% (nits)"
+msgstr "达到 50% 时的场景亮度（尼特）"
+
+msgctxt "#42012"
+msgid "Scene brightness that places graphics white halfway between floor and ceiling."
+msgstr "当场景亮度达到此值时，图形参考白位于上下限的正中间。"
+
+msgctxt "#42013"
+msgid "Scene level at 90% (nits)"
+msgstr "达到 90% 时的场景亮度（尼特）"
+
+msgctxt "#42014"
+msgid "Scene brightness giving 90% of the range above the minimum. Enter a value above the 50% scene level. Invalid scene anchors temporarily use 64 and 240 nits."
+msgstr "使图形参考白从下限上升整个范围 90% 的场景亮度。必须大于 50% 对应的场景亮度。场景参数无效时暂用 64 和 240 尼特。"
+
+msgctxt "#42107"
+msgid "Adaptive brightness"
+msgstr "自适应亮度"
+
+msgctxt "#42111"
+msgid "Show the current curve, scene, target and applied graphics white during eligible HDR playback."
+msgstr "在支持的 HDR 播放期间显示当前曲线、场景亮度、目标值和图形参考白。"
+
+msgctxt "#42115"
+msgid "Apply regular adjusts text and ordinary bitmap subtitles. Apply all also adjusts PGS subtitles that Kodi identifies as BT.2020/PQ. None turns off adaptive brightness for this HDR format."
+msgstr "“调节常规字幕”会调整文字和普通位图字幕。“调节所有字幕”也会调整 Kodi 识别为 BT.2020/PQ 的 PGS 字幕。“不调节”会关闭此 HDR 格式的自适应亮度。"
+
+msgctxt "#42116"
+msgid "Apply regular"
+msgstr "调节常规字幕"
+
+msgctxt "#42117"
+msgid "Apply all"
+msgstr "调节所有字幕"
+
+msgctxt "#42118"
+msgid "None"
+msgstr "不调节"
+
+msgctxt "#42121"
+msgid "Scene"
+msgstr "场景"
+
+msgctxt "#42124"
+msgid "HDR10 hist"
+msgstr "HDR10 直方图"
+
+msgctxt "#42132"
+msgid "Average"
+msgstr "平均值"
+
+msgctxt "#42133"
+msgid "Peak"
+msgstr "峰值"
+
+msgctxt "#42135"
+msgid "Average + highlights"
+msgstr "平均值 + 高光"
+
+msgctxt "#42136"
+msgid "avg"
+msgstr "均值"
+
+msgctxt "#42137"
+msgid "peak"
+msgstr "峰值"
+
+msgctxt "#42139"
+msgid "blend"
+msgstr "混合"
+
+msgctxt "#42144"
+msgid "Average lift (nits)"
+msgstr "平均值提亮量（尼特）"
+
+msgctxt "#42145"
+msgid "Add this amount before ordinary subtitle prominence for Average, Average + highlights and fallbacks to Average. Set zero for direct percentage scaling. Default 9 nits."
+msgstr "在平均值、平均值 + 高光以及回退至平均值时，先加上此值，再应用常规字幕突出度。设为零即可直接按百分比缩放。默认为 9 尼特。"
+
+msgctxt "#42147"
+msgid "{source} · avg {average} · max {peak} nit · drive {driver}"
+msgstr "{source} · 均值 {average} · 最大 {peak} 尼特 · 驱动 {driver}"
+
+msgctxt "#42148"
+msgid "Held {source} · avg {average} · max {peak} nit · drive {driver}"
+msgstr "已保持 {source} · 均值 {average} · 最大 {peak} 尼特 · 驱动 {driver}"
+
+msgctxt "#42150"
+msgid "Scale the Standard target for Average, Average + highlights, or a fallback to Average. The shared graphics white limits apply after scaling."
+msgstr "调节平均值、平均值 + 高光或回退至平均值时的标准目标值。缩放后应用共用图形参考白上下限。"
+
+msgctxt "#42151"
+msgid "Scale the available peak, then apply the shared limits. At the default 15%, a 100-nit peak contributes 15 nits before the limits are applied. A missing peak uses the average with its saved lift and prominence."
+msgstr "缩放可用的峰值，再应用共用上下限。默认比例为 15%，100 尼特峰值在应用限值前对应 15 尼特。峰值缺失时使用平均值及其已保存的提亮量和突出度。"
+
+msgctxt "#42160"
+msgid "video luma"
+msgstr "视频亮度"
+
+msgctxt "#42163"
+msgid "DV plane est."
+msgstr "杜比视界视频平面估算"
+
+msgctxt "#42162"
+msgid "MaxRGB"
+msgstr "MaxRGB"
+
+msgctxt "#42170"
+msgid "Video percentile"
+msgstr "视频亮度百分位数"
+
+msgctxt "#42180"
+msgid "{source} · avg {average} · max {peak} · {rank} {measurement} nit · drive {driver}"
+msgstr "{source} · 均值 {average} · 峰值 {peak} · {rank} {measurement} 尼特 · 采用 {driver}"
+
+msgctxt "#42181"
+msgid "Held {source} · avg {average} · max {peak} · {rank} {measurement} nit · drive {driver}"
+msgstr "暂停保留 {source} · 均值 {average} · 峰值 {peak} · {rank} {measurement} 尼特 · 采用 {driver}"
+
+msgctxt "#42191"
+msgid "Video percentile is the fresh-install default. Choose its threshold below. Peak follows the reported maximum; Average + highlights blends the average and peak. On plain HDR10, missing percentile samples keep the previous subtitle target until the next valid update."
+msgstr "新安装时默认使用“视频百分位”，可在下方选择阈值。“峰值”使用报告的最大值；“平均值 + 高光”混合平均值和峰值。普通 HDR10 缺少百分位读数时，保留上次字幕亮度，直到收到新的有效读数。"
+
+msgctxt "#42192"
+msgid "Choose a rank from 1 to 100 in whole percentages. P80 marks the brightest 20% of the frame, P90 the brightest 10%, and P95 the brightest 5%. A fresh installation uses P95."
+msgstr "按 1% 步长选择 1 至 100 的百分位。P80 是整帧最亮 20% 的阈值，P90 是最亮 10% 的阈值，P95 是最亮 5% 的阈值。新安装默认 P95。"
+
+msgctxt "#42193"
+msgid "Video percentile (%)"
+msgstr "视频百分位 (%)"
+
+msgctxt "#42194"
+msgid "Scale the brightness measured at the chosen rank, then apply the shared limits. All ranks use the same saved prominence. On plain HDR10, the first valid percentile starts adaptation."
+msgstr "按此比例缩放所选百分位的亮度，再应用共用上下限。所有百分位共用已保存的突出度。普通 HDR10 收到首个有效百分位读数后开始调节。"
+
+msgctxt "#42202"
+msgid "Time between scene measurements during eligible playback. Shorter intervals update the scene readout more often. The default is 0.25 seconds."
+msgstr "符合条件的播放期间，两次场景测量之间的时间。间隔越短，场景读数更新越频繁。默认 0.25 秒。"
+
+msgctxt "#42204"
+msgid "How quickly the brightness curve follows a new scene. The default gives new measurements 50% weight over one second. At 100%, each new reading drives the curve directly."
+msgstr "控制亮度曲线跟随新场景的速度。默认设置下，最近一秒的新测量占 50% 权重。设为 100% 时，每次新读数直接驱动曲线。"
+
+msgctxt "#42210"
+msgid "0.25 s"
+msgstr "0.25 秒"
+
+msgctxt "#42211"
+msgid "0.50 s"
+msgstr "0.50 秒"
+
+msgctxt "#42212"
+msgid "0.75 s"
+msgstr "0.75 秒"
+
+msgctxt "#42213"
+msgid "1.00 s"
+msgstr "1.00 秒"
+
+msgctxt "#42214"
+msgid "1.25 s"
+msgstr "1.25 秒"
+
+msgctxt "#42215"
+msgid "1.50 s"
+msgstr "1.50 秒"
+
+msgctxt "#42216"
+msgid "1.75 s"
+msgstr "1.75 秒"
+
+msgctxt "#42217"
+msgid "2.00 s"
+msgstr "2.00 秒"
+
+msgctxt "#42220"
+msgid "{mode} · subtitle request {sub:.0f} · {gui_label} {gui:.0f} nit"
+msgstr "{mode} · 请求字幕 {sub:.0f} · {gui_label} {gui:.0f} 尼特"
+
+msgctxt "#42221"
+msgid "Held {mode} · subtitle request {sub:.0f} · {gui_label} {gui:.0f} nit"
+msgstr "暂停 {mode} · 请求字幕 {sub:.0f} · {gui_label} {gui:.0f} 尼特"
+
+msgctxt "#42222"
+msgid "{mode} · subtitle {sub:.0f} · {gui_label} {gui:.0f} nit"
+msgstr "{mode} · 字幕 {sub:.0f} · {gui_label} {gui:.0f} 尼特"
+
+msgctxt "#42223"
+msgid "Held {mode} · subtitle {sub:.0f} · {gui_label} {gui:.0f} nit"
+msgstr "暂停 {mode} · 字幕 {sub:.0f} · {gui_label} {gui:.0f} 尼特"
+
+msgctxt "#42224"
+msgid "{profile} · policy off · UI white {gui:.0f} nit"
+msgstr "{profile} · 策略已关 · 界面白 {gui:.0f} 尼特"
+
+msgctxt "#42225"
+msgid "Adaptive subtitles off · UI white {gui:.0f} nit"
+msgstr "自适应字幕已关 · 界面白 {gui:.0f} 尼特"
+
+msgctxt "#42226"
+msgid "UI"
+msgstr "界面"
+
+msgctxt "#42227"
+msgid "UI ref"
+msgstr "界面参考白"
+
+msgctxt "#42241"
+msgid "Scene measurement"
+msgstr "场景测量"
+
+msgctxt "#42242"
+msgid "HDR formats"
+msgstr "HDR 格式"
+
+msgctxt "#42243"
+msgid "Diagnostics"
+msgstr "诊断"
+
+msgctxt "#42244"
+msgid "Minimum brightness (nits)"
+msgstr "最低亮度（尼特）"
+
+msgctxt "#42245"
+msgid "Maximum brightness (nits)"
+msgstr "最高亮度（尼特）"
+
+msgctxt "#42246"
+msgid "Brightness source"
+msgstr "亮度来源"
+
+msgctxt "#42247"
+msgid "Sampling interval"
+msgstr "采样间隔"
+
+msgctxt "#42248"
+msgid "New input weight (%/s)"
+msgstr "新输入权重（%/秒）"
+
+msgctxt "#42249"
+msgid "Average / blend gain (%)"
+msgstr "均值／混合增益 (%)"
+
+msgctxt "#42250"
+msgid "Peak gain (%)"
+msgstr "峰值增益 (%)"
+
+msgctxt "#42251"
+msgid "Percentile gain (%)"
+msgstr "百分位增益 (%)"
+
+msgctxt "#42252"
+msgid "Player process info"
+msgstr "播放器进程信息"
+
+msgctxt "#42254"
+msgid "Dolby Vision"
+msgstr "杜比视界"
+
+msgctxt "#42255"
+msgid "HDR10"
+msgstr "HDR10"
+
+msgctxt "#42256"
+msgid "HDR10+"
+msgstr "HDR10+"
+
+msgctxt "#42257"
+msgid "Minimum subtitle brightness for both curves, in nits. The default is 18 nits. Lower values allow darker subtitles."
+msgstr "两种曲线共用的最低字幕亮度，单位为尼特。默认值为 18 尼特。较低的数值可让字幕更暗。"
+
+msgctxt "#42258"
+msgid "Adjust subtitle brightness to the scene during supported HDR playback. Interface brightness is controlled separately."
+msgstr "在支持的 HDR 播放中，随场景调整字幕亮度。界面亮度单独控制。"
+
+msgctxt "#42259"
+msgid "HDR Subtitle Brightness"
+msgstr "HDR 字幕亮度"
+
+msgctxt "#42260"
+msgid "Automatically enable AM9 histogram measurement"
+msgstr "自动启用 AM9 直方图测量"
+
+msgctxt "#42261"
+msgid "On supported Ugoos AM9 Pro firmware, restart histogram measurement if it turns off during HDR playback. Turning this off still allows Kodi to use a running histogram."
+msgstr "在支持的 Ugoos AM9 Pro 固件上，如果 HDR 播放期间直方图测量停止，Kodi 会重新启用它。关闭此选项后，Kodi 仍可使用正在运行的直方图。"

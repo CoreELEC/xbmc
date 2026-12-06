@@ -44,6 +44,7 @@ public:
     height = sub_h;
     source_width = src.source_width;
     source_height = src.source_height;
+    m_isPgs = src.m_isPgs;
     m_isHDROverlay = src.m_isHDROverlay;
     m_isSDRPgs = src.m_isSDRPgs;
 
@@ -78,6 +79,7 @@ public:
   std::vector<uint8_t> pixels;
   std::vector<uint32_t> palette;
 
+  bool m_isPgs{false};
   // pixels are already HDR, matching video's colorimetry
   bool m_isHDROverlay{false};
   // pgs palette in sdr levels

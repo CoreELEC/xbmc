@@ -589,6 +589,18 @@
 			</control>
 		</control>
 	</include>
+	<expression name="subtitle_chooser_hdr">String.IsEqual(Window(dialogselectsubtitle).Property(SubtitleHDRControls),true)</expression>
+	<include name="SubtitleChooserTrackOffset">
+		<animation effect="slide" end="-560,0" time="0" condition="$EXP[subtitle_chooser_hdr]">Conditional</animation>
+	</include>
+	<include name="SubtitleChooserSettingRow">
+		<width>814</width>
+		<font>font12</font>
+		<include content="DefaultSettingButton">
+			<param name="height" value="62" />
+			<param name="textoffsetx" value="18" />
+		</include>
+	</include>
 	<include name="VideoDialogSelectSubtitleLayout">
 	<!--
 	Available ListItem subtitle stream properties:
@@ -600,13 +612,56 @@
 			<centerleft>50%</centerleft>
 			<height>870</height>
 			<width>1220</width>
+			<animation effect="slide" end="280,0" time="0" condition="$EXP[subtitle_chooser_hdr]">Conditional</animation>
 			<include content="DialogBackgroundCommons">
 				<param name="width" value="1220" />
 				<param name="height" value="870" />
 				<param name="header_label" value="" />
-				<param name="header_id" value="1" />
+				<param name="header_id" value="" />
 			</include>
+			<!-- Extend the native chrome to the left. Its close control stays at the right edge. -->
+			<control type="group">
+				<left>-560</left>
+				<width>560</width>
+				<height>870</height>
+				<visible>$EXP[subtitle_chooser_hdr]</visible>
+				<control type="image">
+					<width>560</width>
+					<height>70</height>
+					<texture colordiffuse="dialog_header_tint">colors/white.png</texture>
+				</control>
+				<control type="image">
+					<top>70</top>
+					<width>560</width>
+					<height>800</height>
+					<texture colordiffuse="dialog_tint">colors/white.png</texture>
+				</control>
+				<control type="button" id="9102">
+					<width>560</width>
+					<height>870</height>
+					<texturefocus />
+					<texturenofocus />
+					<onclick>noop</onclick>
+					<onup condition="Control.IsVisible(3)">3</onup>
+					<onup condition="Control.IsVisible(6)">6</onup>
+					<ondown condition="Control.IsVisible(3)">3</ondown>
+					<ondown condition="Control.IsVisible(6)">6</ondown>
+					<onleft condition="Control.IsVisible(3)">3</onleft>
+					<onleft condition="Control.IsVisible(6)">6</onleft>
+					<onright>9100</onright>
+				</control>
+			</control>
+			<control type="label" id="1">
+				<include>SubtitleChooserTrackOffset</include>
+				<left>40</left>
+				<width>1080</width>
+				<height>70</height>
+				<font>font32_title</font>
+				<aligny>center</aligny>
+				<shadowcolor>black</shadowcolor>
+			</control>
 			<control type="image">
+				<include>SubtitleChooserTrackOffset</include>
 				<left>0</left>
 				<top>80</top>
 				<width>920</width>
@@ -614,6 +669,7 @@
 				<texture border="40">buttons/dialogbutton-nofo.png</texture>
 			</control>
 			<control type="list" id="3">
+				<include>SubtitleChooserTrackOffset</include>
 				<left>20</left>
 				<top>100</top>
 				<width>880</width>
@@ -621,7 +677,8 @@
 				<onup>3</onup>
 				<ondown>3</ondown>
 				<onleft>9001</onleft>
-				<onright>61</onright>
+				<onright condition="$EXP[subtitle_chooser_hdr]">9100</onright>
+				<onright condition="!$EXP[subtitle_chooser_hdr]">61</onright>
 				<pagecontrol>61</pagecontrol>
 				<scrolltime>200</scrolltime>
 				<include content="DefaultSimpleListLayout">
@@ -630,6 +687,7 @@
 				</include>
 			</control>
 			<control type="fixedlist" id="6">
+				<include>SubtitleChooserTrackOffset</include>
 				<left>20</left>
 				<top>100</top>
 				<width>880</width>
@@ -637,7 +695,8 @@
 				<onup>6</onup>
 				<ondown>6</ondown>
 				<onleft>9001</onleft>
-				<onright>61</onright>
+				<onright condition="$EXP[subtitle_chooser_hdr]">9100</onright>
+				<onright condition="!$EXP[subtitle_chooser_hdr]">61</onright>
 				<pagecontrol>61</pagecontrol>
 				<focusposition>4</focusposition>
 				<startmovement>4</startmovement>
@@ -735,14 +794,77 @@
 				</focusedlayout>
 			</control>
 			<control type="scrollbar" id="61">
+				<include>SubtitleChooserTrackOffset</include>
 				<left>900</left>
 				<top>100</top>
 				<width>12</width>
 				<bottom>20</bottom>
 				<onleft condition="Control.IsVisible(3)">3</onleft>
 				<onleft condition="Control.IsVisible(6)">6</onleft>
-				<onright>9001</onright>
+				<onright condition="$EXP[subtitle_chooser_hdr]">9100</onright>
+				<onright condition="!$EXP[subtitle_chooser_hdr]">9001</onright>
 				<orientation>vertical</orientation>
+			</control>
+			<control type="group">
+				<visible>$EXP[subtitle_chooser_hdr]</visible>
+				<control type="image">
+					<left>364</left>
+					<top>80</top>
+					<width>856</width>
+					<height>682</height>
+					<texture border="40">buttons/dialogbutton-nofo.png</texture>
+				</control>
+				<control type="grouplist" id="9100">
+					<left>380</left>
+					<top>98</top>
+					<width>814</width>
+					<height>644</height>
+					<orientation>vertical</orientation>
+					<pagecontrol>9101</pagecontrol>
+					<scrolltime>120</scrolltime>
+					<onleft condition="Control.IsVisible(3)">3</onleft>
+					<onleft condition="Control.IsVisible(6)">6</onleft>
+					<onright>9101</onright>
+					<onup>9001</onup>
+					<ondown>9001</ondown>
+				</control>
+				<control type="scrollbar" id="9101">
+					<left>1197</left>
+					<top>98</top>
+					<width>11</width>
+					<height>644</height>
+					<orientation>vertical</orientation>
+					<onleft>9100</onleft>
+					<onright>9001</onright>
+				</control>
+			</control>
+			<!-- Kodi clones these templates into 9100 for settings at the active tier. -->
+			<control type="group">
+				<visible>false</visible>
+				<control type="radiobutton" id="9110">
+					<include>SubtitleChooserSettingRow</include>
+					<radiowidth>92</radiowidth>
+					<radioheight>58</radioheight>
+				</control>
+				<control type="spincontrolex" id="9111">
+					<include>SubtitleChooserSettingRow</include>
+				</control>
+				<control type="sliderex" id="9112">
+					<include>SubtitleChooserSettingRow</include>
+					<textwidth>510</textwidth>
+				</control>
+				<control type="edit" id="9113">
+					<include>SubtitleChooserSettingRow</include>
+				</control>
+				<control type="label" id="9114">
+					<width>814</width>
+					<height>44</height>
+					<textoffsetx>18</textoffsetx>
+					<align>left</align>
+					<aligny>center</aligny>
+					<font>font25_title</font>
+					<textcolor>button_focus</textcolor>
+				</control>
 			</control>
 			<control type="label">
 				<left>925</left>
@@ -757,9 +879,18 @@
 			<control type="grouplist" id="9001">
 				<left>920</left>
 				<top>80</top>
-				<onleft>61</onleft>
+				<animation effect="slide" end="-556,674" time="0" condition="$EXP[subtitle_chooser_hdr]">Conditional</animation>
+				<orientation>horizontal</orientation>
+				<width>840</width>
+				<height>100</height>
+				<onleft condition="!$EXP[subtitle_chooser_hdr]">61</onleft>
+				<onleft condition="$EXP[subtitle_chooser_hdr] + Control.IsVisible(3)">3</onleft>
+				<onleft condition="$EXP[subtitle_chooser_hdr] + Control.IsVisible(6)">6</onleft>
+				<onup condition="$EXP[subtitle_chooser_hdr]">9100</onup>
+				<ondown condition="$EXP[subtitle_chooser_hdr]">9100</ondown>
 				<itemgap>dialogbuttons_itemgap</itemgap>
-				<onright>3</onright>
+				<onright condition="Control.IsVisible(3)">3</onright>
+				<onright condition="Control.IsVisible(6)">6</onright>
 				<include content="DefaultDialogButton">
 					<param name="id" value="5" />
 					<param name="label" value="" />

@@ -6,27 +6,30 @@
  *  See LICENSES/README.md for more information.
  */
 
-#include "VideoSyncAML.h"
 #include "WinSystemAmlogicGLESContext.h"
+
+#include "ServiceBroker.h"
+#include "VideoSyncAML.h"
 #include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/AMLCodec.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
-#include "platform/linux/SysfsPath.h"
-#include "ServiceBroker.h"
 #include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "threads/SingleLock.h"
 #include "utils/AMLUtils.h"
 #include "utils/MathUtils.h"
 #include "utils/Variant.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
-#include "threads/SingleLock.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WindowSystemFactory.h"
 
+#include "platform/linux/SysfsPath.h"
+
 #include <algorithm>
+#include <cmath>
 
 extern "C"
 {
@@ -36,6 +39,8 @@ extern "C"
 using namespace KODI;
 using namespace KODI::WINDOWING::AML;
 using namespace std::chrono_literals;
+
+CWinSystemAmlogicGLESContext::~CWinSystemAmlogicGLESContext() = default;
 
 CWinSystemAmlogicGLESContext::CWinSystemAmlogicGLESContext()
 : m_pGLContext(new CEGLContextUtils(EGL_PLATFORM_GBM_MESA, "EGL_EXT_platform_base"))
@@ -367,6 +372,9 @@ void CWinSystemAmlogicGLESContext::PresentRender(bool rendered, bool videoLayer)
 
 bool CWinSystemAmlogicGLESContext::SetGuiCompositing(int colorTransfer)
 {
+  m_subtitleLayer.reset();
+  m_retrySubtitleAfter = {};
+  m_insideGuiComposite = false;
   m_guiCompositing = (colorTransfer != 0);
 
   if (m_guiCompositing)
@@ -382,6 +390,7 @@ bool CWinSystemAmlogicGLESContext::SetGuiCompositing(int colorTransfer)
         CLog::Log(LOGERROR, "CWinSystemAmlogicGLESContext: failed to compile GUI composite shader");
         m_compositeShader.reset();
         m_guiCompositing = false;
+        ++m_guiCompositeGeneration;
         return false;
       }
     }
@@ -398,6 +407,7 @@ bool CWinSystemAmlogicGLESContext::SetGuiCompositing(int colorTransfer)
       CLog::Log(LOGERROR, "CWinSystemAmlogicGLESContext: failed to create LUTs");
       m_compositeShader.reset();
       m_guiCompositing = false;
+      ++m_guiCompositeGeneration;
       return false;
     }
     m_guiCompositeTransfer = colorTransfer;
@@ -411,6 +421,7 @@ bool CWinSystemAmlogicGLESContext::SetGuiCompositing(int colorTransfer)
     m_compositeShader.reset();
   }
 
+  ++m_guiCompositeGeneration;
   return m_guiCompositing;
 }
 
@@ -529,10 +540,43 @@ void CWinSystemAmlogicGLESContext::ResetHdrGuiSession()
 
 bool CWinSystemAmlogicGLESContext::BeginGuiComposite(bool guiWillRender)
 {
+  // Session setup/teardown can hold the HDR owner lock. Access Home only on
+  // the GUI thread. Begin runs for SDR and skipped walks as well, invalidating
+  // stale receipts on the first opportunity after a session change.
+  m_insideGuiComposite = false;
+  m_subtitleElements = 0;
+  const auto generation = m_guiCompositeGeneration.load();
+  if (!m_subtitleInterfacePublished || generation != m_reportedGuiCompositeGeneration)
+  {
+    if (auto* home = GetSubtitleHomeWindow())
+    {
+      home->SetProperty("adaptivehdrsubtitles.subtitlewhiteavailable", "1");
+      home->SetProperty("adaptivehdrsubtitles.appliedsubtitlewhitenits", "");
+      home->SetProperty("adaptivehdrsubtitles.subtitlewhitelastdrawms", "");
+      home->SetProperty("adaptivehdrsubtitles.subtitlewhitesupported",
+                        GetGuiCompositeTransfer() == AVCOL_TRC_SMPTE2084 ? "1" : "");
+      m_subtitleInterfacePublished = true;
+      m_reportedSubtitleWhite = -1.0f;
+      m_lastSubtitleDraw = {};
+      home->SetProperty("adaptivehdrsubtitles.appliedguiwhitenits", "");
+      m_reportedGuiCompositeGeneration = generation;
+      m_reportedGuiCompositePeak = -1.0f;
+    }
+  }
   if (!m_guiCompositing)
     return false;
 
   m_guiWillRender = guiWillRender;
+  if ((m_subtitleLayer || m_retrySubtitleAfter != std::chrono::steady_clock::time_point{}) &&
+      std::chrono::steady_clock::now() >= m_checkSubtitleOwnerAfter)
+  {
+    m_checkSubtitleOwnerAfter = std::chrono::steady_clock::now() + 100ms;
+    if (GetRequestedSubtitleWhite() <= 0.0f)
+    {
+      m_subtitleLayer.reset();
+      m_retrySubtitleAfter = {};
+    }
+  }
 
   int width = m_nWidth;
   int height = m_nHeight;
@@ -540,6 +584,8 @@ bool CWinSystemAmlogicGLESContext::BeginGuiComposite(bool guiWillRender)
   // create or recreate FBO if size changed
   if (!m_guiFbo.IsValid() || m_guiFboWidth != width || m_guiFboHeight != height)
   {
+    m_subtitleLayer.reset();
+    m_retrySubtitleAfter = {};
     m_guiFbo.Cleanup();
 
     if (!m_guiFbo.Initialize())
@@ -619,15 +665,18 @@ bool CWinSystemAmlogicGLESContext::BeginGuiComposite(bool guiWillRender)
     m_guiFboClean = true;
   }
 
+  m_insideGuiComposite = true;
   return true;
 }
 
 void CWinSystemAmlogicGLESContext::EndGuiComposite()
 {
+  m_insideGuiComposite = false;
   // an unpresented frame gets no draws
   if (!m_guiWillRender)
     return;
 
+  m_guiFboClean = GetGUIElementCount() == m_subtitleElements;
   m_guiFbo.EndRender();
 
   // Clear the backbuffer before video renders. In the FBO compositing path,
@@ -649,23 +698,33 @@ void CWinSystemAmlogicGLESContext::CompositeGui()
   if (!m_guiFbo.IsValid() || !m_guiFbo.IsBound() || !m_compositeShader)
     return;
 
-  // Only update m_guiFboClean when GUI render fired this frame; otherwise the
-  // FBO is in the same state as the previous frame and the flag stays as-is.
-  // m_guiFboClean means "FBO is empty/clean" (no composite work needed).
-  if (m_guiWillRender)
-  {
-    const bool guiEmpty = (GetGUIElementCount() == 0);
-    m_guiFboClean = guiEmpty;
-    if (guiEmpty)
-      return;
-  }
-  else
-  {
-    return;
-  }
+  if (!m_guiWillRender)
+    return; // Hardware reuses the last GUI plane, including its receipts.
 
+  CompositeSubtitles();
+
+  if (m_guiFboClean ||
+      !DrawCompositeLayer(m_guiFbo, *m_compositeShader, CRect(0, 0, m_guiFboWidth, m_guiFboHeight)))
+    return;
+
+  if (m_guiCompositeTransfer == AVCOL_TRC_SMPTE2084 &&
+      m_guiCompositePeak != m_reportedGuiCompositePeak)
+  {
+    if (auto* home = GetSubtitleHomeWindow())
+    {
+      home->SetProperty("adaptivehdrsubtitles.appliedguiwhitenits",
+                        std::to_string(m_guiCompositePeak * 10000.0f));
+      m_reportedGuiCompositePeak = m_guiCompositePeak;
+    }
+  }
+}
+
+bool CWinSystemAmlogicGLESContext::DrawCompositeLayer(CFrameBufferObject& layer,
+                                                      CGuiCompositeShaderGLES& shader,
+                                                      const CRect& rect)
+{
   glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, m_guiFbo.Texture());
+  glBindTexture(GL_TEXTURE_2D, layer.Texture());
 
   glEnable(GL_BLEND);
   // source-over the converted GUI while preserving destination alpha from
@@ -679,18 +738,26 @@ void CWinSystemAmlogicGLESContext::CompositeGui()
 
   GLfloat proj[16] = {2.0f / w, 0, 0, 0, 0, -2.0f / h, 0, 0, 0, 0, -1, 0, -1.0f, 1.0f, 0, 1};
 
+  shader.SetProjection(proj);
+  if (!shader.Enable())
+  {
+    glDisable(GL_BLEND);
+    shader.SetProjection(nullptr);
+    return false;
+  }
+
   CRect viewPort;
   GetViewPort(viewPort);
   SetViewPort(CRect(0.0f, 0.0f, w, h));
 
-  m_compositeShader->SetProjection(proj);
-  m_compositeShader->Enable();
+  GLint posLoc = shader.GetPosLoc();
+  GLint texLoc = shader.GetTexLoc();
 
-  GLint posLoc = m_compositeShader->GetPosLoc();
-  GLint texLoc = m_compositeShader->GetTexLoc();
-
-  GLfloat vert[4][2] = {{0, 0}, {w, 0}, {w, h}, {0, h}};
-  GLfloat tex[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+  GLfloat vert[4][2] = {
+      {rect.x1, rect.y1}, {rect.x2, rect.y1}, {rect.x2, rect.y2}, {rect.x1, rect.y2}};
+  const float u1 = rect.x1 / w, u2 = rect.x2 / w;
+  const float v1 = 1.0f - rect.y1 / h, v2 = 1.0f - rect.y2 / h;
+  GLfloat tex[4][2] = {{u1, v1}, {u2, v1}, {u2, v2}, {u1, v2}};
   GLubyte idx[4] = {0, 1, 3, 2};
 
   glVertexAttribPointer(posLoc, 2, GL_FLOAT, GL_FALSE, 0, vert);
@@ -703,8 +770,10 @@ void CWinSystemAmlogicGLESContext::CompositeGui()
   glDisableVertexAttribArray(posLoc);
   glDisableVertexAttribArray(texLoc);
 
-  m_compositeShader->Disable();
+  shader.Disable();
+  shader.SetProjection(nullptr);
   SetViewPort(viewPort);
+  return true;
 }
 
 EGLDisplay CWinSystemAmlogicGLESContext::GetEGLDisplay() const

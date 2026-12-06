@@ -61,6 +61,20 @@ struct AMLFrameMetadata
       hdrCll = prev.hdrCll;
   }
 
+  std::string ComposeSubtitleMetadata() const
+  {
+    // Limit each encoded payload before copying it into the controller's sample.
+    constexpr size_t MAX_ENCODED_FIELD = 64 * 1024;
+    AMLFrameMetadata sample;
+    sample.structure = structure;
+    sample.doviConfig = doviConfig;
+    if (doviRpu.size() <= MAX_ENCODED_FIELD)
+      sample.doviRpu = doviRpu;
+    if (hdr10pSei.size() <= MAX_ENCODED_FIELD)
+      sample.hdr10pSei = hdr10pSei;
+    return sample.ComposeSideData();
+  }
+
   // values are base64 or plain flag tokens, so no JSON escaping is needed
   std::string ComposeSideData() const
   {
@@ -244,6 +258,12 @@ inline const std::string& AMLGetCachedSideData()
 
 inline bool AMLFrameMetadataGetLabel(std::string& value, int info)
 {
+  if (static_cast<uint32_t>(info) == CE::GUIINFO::CE_PLAYER_PROCESS_VIDEO_SUBTITLE_METADATA)
+  {
+    const auto meta = CAMLFrameMetadataStore::GetInstance().Get();
+    value = meta ? meta->ComposeSubtitleMetadata() : std::string{};
+    return true;
+  }
   if (static_cast<uint32_t>(info) != CE::GUIINFO::CE_PLAYER_PROCESS_VIDEO_SIDEDATA)
     return false;
   value = AMLGetCachedSideData();

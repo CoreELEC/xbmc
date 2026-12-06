@@ -44,6 +44,11 @@ public:
   // returns true if FBO has a texture bound to it
   bool IsBound() const { return m_bound; }
 
+  bool IsRenderTarget(GLint binding) const
+  {
+    return m_valid && m_fbo == static_cast<GLuint>(binding);
+  }
+
   // initialize the FBO
   bool Initialize();
 

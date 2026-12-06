@@ -25,6 +25,7 @@ set(SOURCES GUIDialogBoxBase.cpp
             GUIDialogSmartPlaylistEditor.cpp
             GUIDialogSmartPlaylistRule.cpp
             GUIDialogSubMenu.cpp
+            GUIDialogSubtitleStream.cpp
             GUIDialogTextViewer.cpp
             GUIDialogVolumeBar.cpp
             GUIDialogYesNo.cpp)
@@ -56,6 +57,7 @@ set(HEADERS GUIDialogBoxBase.h
             GUIDialogSmartPlaylistEditor.h
             GUIDialogSmartPlaylistRule.h
             GUIDialogSubMenu.h
+            GUIDialogSubtitleStream.h
             GUIDialogTextViewer.h
             GUIDialogVolumeBar.h
             GUIDialogYesNo.h

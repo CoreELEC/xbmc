@@ -16,6 +16,15 @@
 				<top>-220</top>
 				<height>330</height>
 				<texture border="40">dialogs/dialog-bg-nobo.png</texture>
+				<visible>String.IsEmpty(Window(Home).Property(AdaptiveHDRSubtitles.SceneInfo)) + String.IsEmpty(Window(Home).Property(AdaptiveHDRSubtitles.BrightnessInfo))</visible>
+			</control>
+			<control type="image">
+				<left>0</left>
+				<width>100%</width>
+				<top>-300</top>
+				<height>410</height>
+				<texture border="40">dialogs/dialog-bg-nobo.png</texture>
+				<visible>!String.IsEmpty(Window(Home).Property(AdaptiveHDRSubtitles.SceneInfo)) | !String.IsEmpty(Window(Home).Property(AdaptiveHDRSubtitles.BrightnessInfo))</visible>
 			</control>
 			<control type="grouplist">
 				<left>50</left>
@@ -294,6 +303,33 @@
 					<width>970</width>
 					<height>18</height>
 					<info>system.memory(used)</info>
+				</control>
+			</control>
+			<control type="grouplist" id="5555">
+				<left>50</left>
+				<top>-286</top>
+				<width>1100</width>
+				<height>80</height>
+				<!-- Right alignment keeps the visible rows at the bottom of a vertical grouplist. -->
+				<align>right</align>
+				<visible>!String.IsEmpty(Window(Home).Property(AdaptiveHDRSubtitles.SceneInfo)) | !String.IsEmpty(Window(Home).Property(AdaptiveHDRSubtitles.BrightnessInfo))</visible>
+				<control type="label" id="5558">
+					<width>1100</width>
+					<height>40</height>
+					<aligny>bottom</aligny>
+					<label>$INFO[Window(Home).Property(AdaptiveHDRSubtitles.SceneInfo),[COLOR button_focus]$LOCALIZE[42121]:[/COLOR] ]</label>
+					<font>font12</font>
+					<shadowcolor>black</shadowcolor>
+					<visible>!String.IsEmpty(Window(Home).Property(AdaptiveHDRSubtitles.SceneInfo))</visible>
+				</control>
+				<control type="label" id="5556">
+					<width>1100</width>
+					<height>40</height>
+					<aligny>bottom</aligny>
+					<label>$INFO[Window(Home).Property(AdaptiveHDRSubtitles.BrightnessInfo),[COLOR button_focus]$LOCALIZE[287] · $LOCALIZE[464]:[/COLOR] ]</label>
+					<font>font12</font>
+					<shadowcolor>black</shadowcolor>
+					<visible>!String.IsEmpty(Window(Home).Property(AdaptiveHDRSubtitles.BrightnessInfo))</visible>
 				</control>
 			</control>
 			<control type="grouplist">

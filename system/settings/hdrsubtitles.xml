@@ -1,0 +1,338 @@
+<?xml version="1.0" encoding="utf-8"?>
+<settings version="1">
+  <section id="player">
+    <category id="subtitles">
+      <group id="hdradaptivebrightness" label="42259">
+        <setting id="subtitles.hdradaptiveadaptiveenabled" type="boolean" label="42107" help="42258">
+          <level>2</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="subtitles.hdradaptivecurvemode" type="integer" label="42003" help="42004">
+          <level>2</level>
+          <default>0</default>
+          <constraints>
+            <options>
+              <option label="42005">0</option>
+              <option label="42006">1</option>
+            </options>
+          </constraints>
+          <dependencies>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="spinner" format="string" />
+        </setting>
+        <setting id="subtitles.hdradaptiveprominence" type="integer" label="42249" help="42150">
+          <level>3</level>
+          <default>125</default>
+          <constraints>
+            <minimum>75</minimum>
+            <step>5</step>
+            <maximum>150</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="visible">
+              <and>
+                <condition operator="is" setting="subtitles.hdradaptivecurvemode">0</condition>
+                <condition operator="!is" setting="subtitles.hdradaptivescenestat">1</condition>
+                <condition operator="!is" setting="subtitles.hdradaptivescenestat">4</condition>
+              </and>
+            </dependency>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="slider" format="integer" />
+        </setting>
+        <setting id="subtitles.hdradaptivepeakprominence" type="integer" label="42250" help="42151">
+          <level>3</level>
+          <default>15</default>
+          <constraints>
+            <minimum>15</minimum>
+            <step>5</step>
+            <maximum>150</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="visible">
+              <and>
+                <condition operator="is" setting="subtitles.hdradaptivecurvemode">0</condition>
+                <condition operator="is" setting="subtitles.hdradaptivescenestat">1</condition>
+              </and>
+            </dependency>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="slider" format="integer" />
+        </setting>
+        <setting id="subtitles.hdradaptivep80prominence" type="integer" label="42251" help="42194">
+          <level>3</level>
+          <default>100</default>
+          <constraints>
+            <minimum>15</minimum>
+            <step>5</step>
+            <maximum>150</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="visible">
+              <and>
+                <condition operator="is" setting="subtitles.hdradaptivecurvemode">0</condition>
+                <condition operator="is" setting="subtitles.hdradaptivescenestat">4</condition>
+              </and>
+            </dependency>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="slider" format="integer" />
+        </setting>
+        <setting id="subtitles.hdradaptivecurvefloor" type="integer" label="42244" help="42257">
+          <level>3</level>
+          <default>18</default>
+          <constraints>
+            <minimum>0</minimum>
+            <step>1</step>
+            <maximum>9999</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="edit" format="integer">
+            <heading>42244</heading>
+          </control>
+        </setting>
+        <setting id="subtitles.hdradaptivecurveceiling" type="integer" label="42245" help="42010">
+          <level>3</level>
+          <default>250</default>
+          <constraints>
+            <minimum>1</minimum>
+            <step>1</step>
+            <maximum>10000</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="edit" format="integer">
+            <heading>42245</heading>
+          </control>
+        </setting>
+        <setting id="subtitles.hdradaptivecurvemidpoint" type="integer" label="42011" help="42012">
+          <level>3</level>
+          <default>64</default>
+          <constraints>
+            <minimum>1</minimum>
+            <step>1</step>
+            <maximum>9999</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="visible">
+              <condition operator="is" setting="subtitles.hdradaptivecurvemode">1</condition>
+            </dependency>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="edit" format="integer">
+            <heading>42011</heading>
+          </control>
+        </setting>
+        <setting id="subtitles.hdradaptivecurvesaturation" type="integer" label="42013" help="42014">
+          <level>3</level>
+          <default>240</default>
+          <constraints>
+            <minimum>2</minimum>
+            <step>1</step>
+            <maximum>10000</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="visible">
+              <condition operator="is" setting="subtitles.hdradaptivecurvemode">1</condition>
+            </dependency>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="edit" format="integer">
+            <heading>42013</heading>
+          </control>
+        </setting>
+        <setting id="subtitles.hdradaptiveaveragelift" type="integer" label="42144" help="42145">
+          <level>3</level>
+          <default>9</default>
+          <constraints>
+            <minimum>0</minimum>
+            <step>1</step>
+            <maximum>100</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="visible">
+              <and>
+                <condition operator="is" setting="subtitles.hdradaptivecurvemode">0</condition>
+                <condition operator="!is" setting="subtitles.hdradaptivescenestat">1</condition>
+                <condition operator="!is" setting="subtitles.hdradaptivescenestat">4</condition>
+              </and>
+            </dependency>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="slider" format="integer" />
+        </setting>
+      </group>
+      <group id="hdradaptivemeasurement" label="42241">
+        <setting id="subtitles.hdradaptivescenestat" type="integer" label="42246" help="42191">
+          <level>2</level>
+          <default>4</default>
+          <constraints>
+            <options>
+              <option label="42132">0</option>
+              <option label="42133">1</option>
+              <option label="42135">3</option>
+              <option label="42170">4</option>
+            </options>
+          </constraints>
+          <dependencies>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="spinner" format="string" />
+        </setting>
+        <setting id="subtitles.hdradaptivevideopercentile" type="integer" label="42193" help="42192">
+          <level>3</level>
+          <default>95</default>
+          <constraints>
+            <minimum>1</minimum>
+            <step>1</step>
+            <maximum>100</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="visible">
+              <condition operator="is" setting="subtitles.hdradaptivescenestat">4</condition>
+            </dependency>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="slider" format="integer" />
+        </setting>
+        <setting id="subtitles.hdradaptiveautohistogram" type="boolean" label="42260" help="42261">
+          <level>3</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="visible">
+              <condition operator="is" setting="subtitles.hdradaptivescenestat">4</condition>
+            </dependency>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
+        <setting id="subtitles.hdradaptivesampleintervalms" type="integer" label="42247" help="42202">
+          <level>3</level>
+          <default>250</default>
+          <constraints>
+            <options>
+              <option label="42210">250</option>
+              <option label="42211">500</option>
+              <option label="42212">750</option>
+              <option label="42213">1000</option>
+              <option label="42214">1250</option>
+              <option label="42215">1500</option>
+              <option label="42216">1750</option>
+              <option label="42217">2000</option>
+            </options>
+          </constraints>
+          <dependencies>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="spinner" format="string" />
+        </setting>
+        <setting id="subtitles.hdradaptiveiirweight" type="integer" label="42248" help="42204">
+          <level>3</level>
+          <default>50</default>
+          <constraints>
+            <minimum>1</minimum>
+            <step>1</step>
+            <maximum>100</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="slider" format="integer" />
+        </setting>
+      </group>
+      <group id="hdradaptiveformats" label="42242">
+        <setting id="subtitles.hdradaptivedvpolicy" type="integer" label="42254" help="42115">
+          <level>2</level>
+          <default>1</default>
+          <constraints>
+            <options>
+              <option label="42116">0</option>
+              <option label="42117">1</option>
+              <option label="42118">2</option>
+            </options>
+          </constraints>
+          <dependencies>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="spinner" format="string" />
+        </setting>
+        <setting id="subtitles.hdradaptivehdr10policy" type="integer" label="42255" help="42115">
+          <level>2</level>
+          <default>1</default>
+          <constraints>
+            <options>
+              <option label="42116">0</option>
+              <option label="42117">1</option>
+              <option label="42118">2</option>
+            </options>
+          </constraints>
+          <dependencies>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="spinner" format="string" />
+        </setting>
+        <setting id="subtitles.hdradaptivehdr10pluspolicy" type="integer" label="42256" help="42115">
+          <level>2</level>
+          <default>1</default>
+          <constraints>
+            <options>
+              <option label="42116">0</option>
+              <option label="42117">1</option>
+              <option label="42118">2</option>
+            </options>
+          </constraints>
+          <dependencies>
+            <dependency type="enable">
+              <condition operator="is" setting="subtitles.hdradaptiveadaptiveenabled">true</condition>
+            </dependency>
+          </dependencies>
+          <control type="spinner" format="string" />
+        </setting>
+      </group>
+      <group id="hdradaptivediagnostics" label="42243">
+        <setting id="subtitles.hdradaptivedebug_info" type="boolean" label="42252" help="42111">
+          <level>3</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
+      </group>
+    </category>
+  </section>
+</settings>

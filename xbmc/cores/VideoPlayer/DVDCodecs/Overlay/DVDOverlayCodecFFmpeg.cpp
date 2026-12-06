@@ -308,8 +308,9 @@ std::shared_ptr<CDVDOverlay> CDVDOverlayCodecFFmpeg::GetOverlay()
     overlay->width = rect.w;
     overlay->height = rect.h;
     overlay->bForced = (rect.flags & AV_SUBTITLE_FLAG_FORCED);
+    overlay->m_isPgs = m_pCodecContext->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE;
     //! @todo for now, set hint for PGS+PQ for UHD Bluray, update for DVB+HLG if needed
-    overlay->m_isHDROverlay = m_pCodecContext->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE &&
+    overlay->m_isHDROverlay = overlay->m_isPgs &&
                               m_pCodecContext->colorspace == AVCOL_SPC_BT2020_NCL &&
                               m_pCodecContext->color_trc == AVCOL_TRC_SMPTE2084;
     overlay->m_isSDRPgs = m_pCodecContext->codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE &&

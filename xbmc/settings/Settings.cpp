@@ -285,6 +285,11 @@ bool CSettings::InitializeDefinitions()
 #endif
 #endif
 
+#if defined(HAS_LIBAMCODEC) && defined(HAS_GLES)
+  if (!Initialize(SETTINGS_XML_FOLDER "hdrsubtitles.xml"))
+    CLog::Log(LOGERROR, "Unable to load Amlogic HDR subtitle settings");
+#endif
+
 #if defined(PLATFORM_SETTINGS_FILE)
   if (CFile::Exists(SETTINGS_XML_FOLDER DEF_TO_STR_VALUE(PLATFORM_SETTINGS_FILE)) && !Initialize(SETTINGS_XML_FOLDER DEF_TO_STR_VALUE(PLATFORM_SETTINGS_FILE)))
     CLog::Log(LOGFATAL, "Unable to load platform-specific settings definitions ({})",

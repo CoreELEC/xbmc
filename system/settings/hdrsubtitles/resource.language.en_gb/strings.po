@@ -1,0 +1,312 @@
+msgid ""
+msgstr ""
+"Language: en_GB\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "#42003"
+msgid "Brightness curve"
+msgstr ""
+
+msgctxt "#42004"
+msgid "Both curves use the same graphics white limits. Standard scales the scene input by prominence. Custom sets the scene levels at 50% and 90% of the range."
+msgstr ""
+
+msgctxt "#42005"
+msgid "Standard"
+msgstr ""
+
+msgctxt "#42006"
+msgid "Custom"
+msgstr ""
+
+msgctxt "#42010"
+msgid "Maximum subtitle brightness for both curves, in nits. Enter a value above the minimum."
+msgstr ""
+
+msgctxt "#42011"
+msgid "Scene level at 50% (nits)"
+msgstr ""
+
+msgctxt "#42012"
+msgid "Scene brightness that places graphics white halfway between floor and ceiling."
+msgstr ""
+
+msgctxt "#42013"
+msgid "Scene level at 90% (nits)"
+msgstr ""
+
+msgctxt "#42014"
+msgid "Scene brightness giving 90% of the range above the minimum. Enter a value above the 50% scene level. Invalid scene anchors temporarily use 64 and 240 nits."
+msgstr ""
+
+msgctxt "#42107"
+msgid "Adaptive brightness"
+msgstr ""
+
+msgctxt "#42111"
+msgid "Show the current curve, scene, target and applied graphics white during eligible HDR playback."
+msgstr ""
+
+msgctxt "#42115"
+msgid "Apply regular adjusts text and ordinary bitmap subtitles. Apply all also adjusts PGS subtitles that Kodi identifies as BT.2020/PQ. None turns off adaptive brightness for this HDR format."
+msgstr ""
+
+msgctxt "#42116"
+msgid "Apply regular"
+msgstr ""
+
+msgctxt "#42117"
+msgid "Apply all"
+msgstr ""
+
+msgctxt "#42118"
+msgid "None"
+msgstr ""
+
+msgctxt "#42121"
+msgid "Scene"
+msgstr ""
+
+msgctxt "#42124"
+msgid "HDR10 hist"
+msgstr ""
+
+msgctxt "#42132"
+msgid "Average"
+msgstr ""
+
+msgctxt "#42133"
+msgid "Peak"
+msgstr ""
+
+msgctxt "#42135"
+msgid "Average + highlights"
+msgstr ""
+
+msgctxt "#42136"
+msgid "avg"
+msgstr ""
+
+msgctxt "#42137"
+msgid "peak"
+msgstr ""
+
+msgctxt "#42139"
+msgid "blend"
+msgstr ""
+
+msgctxt "#42144"
+msgid "Average lift (nits)"
+msgstr ""
+
+msgctxt "#42145"
+msgid "Add this amount before ordinary subtitle prominence for Average, Average + highlights and fallbacks to Average. Set zero for direct percentage scaling. Default 9 nits."
+msgstr ""
+
+msgctxt "#42147"
+msgid "{source} · avg {average} · max {peak} nit · drive {driver}"
+msgstr ""
+
+msgctxt "#42148"
+msgid "Held {source} · avg {average} · max {peak} nit · drive {driver}"
+msgstr ""
+
+msgctxt "#42150"
+msgid "Scale the Standard target for Average, Average + highlights, or a fallback to Average. The shared graphics white limits apply after scaling."
+msgstr ""
+
+msgctxt "#42151"
+msgid "Scale the available peak, then apply the shared limits. At the default 15%, a 100-nit peak contributes 15 nits before the limits are applied. A missing peak uses the average with its saved lift and prominence."
+msgstr ""
+
+msgctxt "#42160"
+msgid "video luma"
+msgstr ""
+
+msgctxt "#42163"
+msgid "DV plane est."
+msgstr ""
+
+msgctxt "#42162"
+msgid "MaxRGB"
+msgstr ""
+
+msgctxt "#42170"
+msgid "Video percentile"
+msgstr ""
+
+msgctxt "#42180"
+msgid "{source} · avg {average} · max {peak} · {rank} {measurement} nit · drive {driver}"
+msgstr ""
+
+msgctxt "#42181"
+msgid "Held {source} · avg {average} · max {peak} · {rank} {measurement} nit · drive {driver}"
+msgstr ""
+
+msgctxt "#42191"
+msgid "Video percentile is the fresh-install default. Choose its threshold below. Peak follows the reported maximum; Average + highlights blends the average and peak. On plain HDR10, missing percentile samples keep the previous subtitle target until the next valid update."
+msgstr ""
+
+msgctxt "#42192"
+msgid "Choose a rank from 1 to 100 in whole percentages. P80 marks the brightest 20% of the frame, P90 the brightest 10%, and P95 the brightest 5%. A fresh installation uses P95."
+msgstr ""
+
+msgctxt "#42193"
+msgid "Video percentile (%)"
+msgstr ""
+
+msgctxt "#42194"
+msgid "Scale the brightness measured at the chosen rank, then apply the shared limits. All ranks use the same saved prominence. On plain HDR10, the first valid percentile starts adaptation."
+msgstr ""
+
+msgctxt "#42202"
+msgid "Time between scene measurements during eligible playback. Shorter intervals update the scene readout more often. The default is 0.25 seconds."
+msgstr ""
+
+msgctxt "#42204"
+msgid "How quickly the brightness curve follows a new scene. The default gives new measurements 50% weight over one second. At 100%, each new reading drives the curve directly."
+msgstr ""
+
+msgctxt "#42210"
+msgid "0.25 s"
+msgstr ""
+
+msgctxt "#42211"
+msgid "0.50 s"
+msgstr ""
+
+msgctxt "#42212"
+msgid "0.75 s"
+msgstr ""
+
+msgctxt "#42213"
+msgid "1.00 s"
+msgstr ""
+
+msgctxt "#42214"
+msgid "1.25 s"
+msgstr ""
+
+msgctxt "#42215"
+msgid "1.50 s"
+msgstr ""
+
+msgctxt "#42216"
+msgid "1.75 s"
+msgstr ""
+
+msgctxt "#42217"
+msgid "2.00 s"
+msgstr ""
+
+msgctxt "#42220"
+msgid "{mode} · subtitle request {sub:.0f} · {gui_label} {gui:.0f} nit"
+msgstr ""
+
+msgctxt "#42221"
+msgid "Held {mode} · subtitle request {sub:.0f} · {gui_label} {gui:.0f} nit"
+msgstr ""
+
+msgctxt "#42222"
+msgid "{mode} · subtitle {sub:.0f} · {gui_label} {gui:.0f} nit"
+msgstr ""
+
+msgctxt "#42223"
+msgid "Held {mode} · subtitle {sub:.0f} · {gui_label} {gui:.0f} nit"
+msgstr ""
+
+msgctxt "#42224"
+msgid "{profile} · policy off · UI white {gui:.0f} nit"
+msgstr ""
+
+msgctxt "#42225"
+msgid "Adaptive subtitles off · UI white {gui:.0f} nit"
+msgstr ""
+
+msgctxt "#42226"
+msgid "UI"
+msgstr ""
+
+msgctxt "#42227"
+msgid "UI ref"
+msgstr ""
+
+msgctxt "#42241"
+msgid "Scene measurement"
+msgstr ""
+
+msgctxt "#42242"
+msgid "HDR formats"
+msgstr ""
+
+msgctxt "#42243"
+msgid "Diagnostics"
+msgstr ""
+
+msgctxt "#42244"
+msgid "Minimum brightness (nits)"
+msgstr ""
+
+msgctxt "#42245"
+msgid "Maximum brightness (nits)"
+msgstr ""
+
+msgctxt "#42246"
+msgid "Brightness source"
+msgstr ""
+
+msgctxt "#42247"
+msgid "Sampling interval"
+msgstr ""
+
+msgctxt "#42248"
+msgid "New input weight (%/s)"
+msgstr ""
+
+msgctxt "#42249"
+msgid "Average / blend gain (%)"
+msgstr ""
+
+msgctxt "#42250"
+msgid "Peak gain (%)"
+msgstr ""
+
+msgctxt "#42251"
+msgid "Percentile gain (%)"
+msgstr ""
+
+msgctxt "#42252"
+msgid "Player process info"
+msgstr ""
+
+msgctxt "#42254"
+msgid "Dolby Vision"
+msgstr ""
+
+msgctxt "#42255"
+msgid "HDR10"
+msgstr ""
+
+msgctxt "#42256"
+msgid "HDR10+"
+msgstr ""
+
+msgctxt "#42257"
+msgid "Minimum subtitle brightness for both curves, in nits. The default is 18 nits. Lower values allow darker subtitles."
+msgstr ""
+
+msgctxt "#42258"
+msgid "Adjust subtitle brightness to the scene during supported HDR playback. Interface brightness is controlled separately."
+msgstr ""
+
+msgctxt "#42259"
+msgid "HDR Subtitle Brightness"
+msgstr ""
+
+msgctxt "#42260"
+msgid "Automatically enable AM9 histogram measurement"
+msgstr ""
+
+msgctxt "#42261"
+msgid "On supported Ugoos AM9 Pro firmware, restart histogram measurement if it turns off during HDR playback. Turning this off still allows Kodi to use a running histogram."
+msgstr ""
