@@ -245,6 +245,7 @@ void CAudioSinkAE::Flush()
   m_syncErrorHandedOver = false;
   m_exactHandover = false;
   m_seekStart = false;
+  m_startLimit = DVD_NOPTS_VALUE;
 }
 
 void CAudioSinkAE::AbortAddPackets()
@@ -342,6 +343,11 @@ void CAudioSinkAE::SetSeekStart(bool seekStart)
   m_seekStart = seekStart;
 }
 
+void CAudioSinkAE::SetStartLimit(double pts)
+{
+  m_startLimit = pts;
+}
+
 double CAudioSinkAE::GetResampleRatio()
 {
   return m_resampleRatio;
@@ -415,6 +421,16 @@ bool CAudioSinkAE::TakeSyncShiftCommit()
 bool CAudioSinkAE::TakeSeekStart()
 {
   return m_seekStart.exchange(false);
+}
+
+bool CAudioSinkAE::TakeStartLimit(double& pts)
+{
+  const double limit = m_startLimit.exchange(DVD_NOPTS_VALUE);
+  if (limit == DVD_NOPTS_VALUE)
+    return false;
+
+  pts = limit / DVD_TIME_BASE * 1000;
+  return true;
 }
 
 CAEStreamInfo::DataType CAudioSinkAE::GetPassthroughStreamType(AVCodecID codecId,
