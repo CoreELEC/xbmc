@@ -815,7 +815,7 @@ int write_av_packet(am_private_t *para, am_packet_t *pkt)
             CLog::Log(LOGDEBUG, "[{}]write header failed!", __FUNCTION__);
             return PLAYER_WR_FAILED;
         }
-        //pkt->newflag = 0;
+        pkt->newflag = 0;
     }
 
     buf = pkt->data;
@@ -2961,6 +2961,7 @@ bool CAMLCodec::AddData(uint8_t *pData, size_t iSize, double dts, double pts)
   }
 
   am_private->am_pkt.isvalid    = 1;
+  am_private->am_pkt.newflag    = 1;
   am_private->am_pkt.avduration = 0;
 
   // handle pts
