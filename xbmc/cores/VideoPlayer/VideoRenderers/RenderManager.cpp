@@ -1419,9 +1419,12 @@ void CRenderManager::PrepareNextRender()
 
     m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
   }
-  else if (!combined && !m_presenting && renderPts > (nextFramePts - frametime))
+  else if (!combined && renderPts > (nextFramePts - frametime))
   {
     m_lateframes = 0;
+    // a picture released early to the vsync presenter is shown early
+    if (m_presenting)
+      return;
     m_presentstep = PRESENT_FLIP;
     m_presentsourcePast = m_presentsource;
     m_presentsource = m_queued.front();
