@@ -299,6 +299,9 @@ void CWinSystemAmlogicGLESContext::PresentRender(bool rendered, bool videoLayer)
 {
   if (IsHotplugPending() || !IsPresentationReady())
   {
+    if (rendered && m_pGLContext->TrySwapBuffers())
+      m_amlGBMUtils->LockFrontBuffer(m_amlDisplay->aml_get_Device_handle());
+
     KODI::TIME::Sleep(10ms);
     return;
   }
