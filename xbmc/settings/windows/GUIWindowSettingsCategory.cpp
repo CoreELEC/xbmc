@@ -108,7 +108,11 @@ bool CGUIWindowSettingsCategory::OnMessage(CGUIMessage &message)
     {
       if (message.GetParam1() == GUI_MSG_WINDOW_RESIZE)
       {
-        if (IsActive() && CDisplaySettings::GetInstance().GetCurrentResolution() != CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution())
+        const bool is3DMode = CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo().dwFlags &
+                              D3DPRESENTFLAG_MODEMASK & ~D3DPRESENTFLAG_INTERLACED;
+        if (IsActive() && !is3DMode &&
+            CDisplaySettings::GetInstance().GetCurrentResolution() !=
+                CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution())
         {
           CDisplaySettings::GetInstance().SetCurrentResolution(CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution(), true);
           CreateSettings();
