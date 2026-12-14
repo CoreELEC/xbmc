@@ -3824,7 +3824,11 @@ std::string CAMLCodec::GetHDRStaticMetadata(bool dv_enable)
     case VFORMAT_H264:
       [[fallthrough]];
     case VFORMAT_H264_4K2K:
-      stream << negative_dv;
+      stream << negative_dv << ";";
+      [[fallthrough]];
+    case VFORMAT_MPEG12:
+      // show pictures decoded with errors instead of dropping them
+      stream << "api_error_policy:0";
       config_data = stream.str();
       break;
     default:
