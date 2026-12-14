@@ -1094,9 +1094,18 @@ bool CAMLDisplay::set_native_resolution(const RESOLUTION_INFO &res, std::string 
   }
   else
   {
+    // strId can carry the 3D formats after the mode name
+    const std::string mode = res.strId.substr(0, res.strId.find(' '));
+    const bool mode_change =
+        force_mode_switch ||
+        !StringUtils::EqualsNoCase(m_amlDRMUtils->aml_get_drmDevice_mode(), mode);
+
     if (stereo_mode == RenderStereoMode::HARDWAREBASED ||
         stereo_mode == RenderStereoMode::OFF || stereo_mode == RenderStereoMode::MONO)
       handle_display_stereo_mode(stereo_mode);
+    // the side-by-side and top-bottom signal is sent after the mode set, so a new mode needs it again
+    else if (mode_change)
+      handle_display_stereo_mode(RenderStereoMode::OFF);
     result = set_display_resolution(res, framebuffer_name, force_mode_switch, hotplug_mode_switch);
     if (stereo_mode != RenderStereoMode::HARDWAREBASED &&
         stereo_mode != RenderStereoMode::OFF && stereo_mode != RenderStereoMode::MONO)
