@@ -29,6 +29,7 @@
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
@@ -530,11 +531,15 @@ void CStereoscopicsManager::ApplyStereoMode(const RenderStereoMode mode, bool no
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
       if (appPlayer && !appPlayer->IsPlaying())
       {
-        const RESOLUTION_INFO curInfo =
-            CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo();
-        const bool is3D = (mode != RenderStereoMode::OFF && mode != RenderStereoMode::MONO);
-        RESOLUTION res = CResolutionUtils::ChooseBestResolution(
-            curInfo.fRefreshRate, curInfo.iScreenWidth, curInfo.iScreenHeight, is3D);
+        RESOLUTION res = CDisplaySettings::GetInstance().GetDisplayResolution();
+        if (mode != RenderStereoMode::OFF && mode != RenderStereoMode::MONO)
+        {
+          const RESOLUTION_INFO guiInfo =
+              CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo(res);
+          res = CResolutionUtils::ChooseBestResolution(guiInfo.fRefreshRate, guiInfo.iScreenWidth,
+                                                       guiInfo.iScreenHeight, true);
+        }
+
         CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(res, true);
       }
       else if (appPlayer)
