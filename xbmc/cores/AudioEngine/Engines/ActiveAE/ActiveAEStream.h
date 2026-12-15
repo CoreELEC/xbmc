@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <deque>
+#include <optional>
 
 namespace ActiveAE
 {
@@ -351,6 +352,8 @@ protected:
   int m_syncPhaseId{0};
   // the sink reports counted when the start sync began
   unsigned int m_syncSinkReports{0};
+  // the error of the next samples while the start sync cannot measure yet
+  std::optional<double> m_startErrorSoFar;
   // the sum in ms of the clock sync phase shifts the audio follows
   double m_syncShift{0.0};
   // ms of silence a phase shift still owes, negative for audio it still has to skip

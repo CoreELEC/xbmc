@@ -2395,6 +2395,8 @@ bool CActiveAE::RunStages()
     // calculate sync error
     for (it = m_streams.begin(); it != m_streams.end(); ++it)
     {
+      (*it)->m_startErrorSoFar.reset();
+
       // reset target buffer level at pause (but not initial start pause)
       if ((*it)->m_paused && (*it)->m_started && m_settings.lowLatencyMode)
         m_targetBufferLevel = m_initialTargetBufferLevel;
@@ -2423,13 +2425,13 @@ bool CActiveAE::RunStages()
 
       // a start sync measures only against a running clock, and the silence an idle sink writes
       // ahead of a start counts from its next buffer report
-      if ((*it)->m_syncState != CAESyncInfo::SYNC_INSYNC && !(*it)->m_drain &&
-          ((*it)->m_pClock->IsClockPaused() ||
-           m_stats.GetSinkReports() == (*it)->m_syncSinkReports))
-      {
+      const bool clockPaused{(*it)->m_pClock->IsClockPaused()};
+      const bool unmeasured{(*it)->m_syncState != CAESyncInfo::SYNC_INSYNC && !(*it)->m_drain &&
+                            (clockPaused || m_stats.GetSinkReports() == (*it)->m_syncSinkReports)};
+      if (unmeasured)
         (*it)->m_syncError.Flush(100ms);
+      if (unmeasured && clockPaused)
         continue;
-      }
 
       CSampleBuffer *buf = (*it)->m_processingBuffers->m_outputSamples.front();
       if (buf->timestamp)
@@ -2445,6 +2447,13 @@ bool CActiveAE::RunStages()
         // outside sync the error is corrected as measured
         double maxError = ((*it)->m_syncState == CAESyncInfo::SYNC_INSYNC) ? 1000 : INFINITY;
         double error = playingPts - (*it)->m_pClock->GetClock();
+
+        // before the sink reports, the error only decides what of the start stays audible
+        if (unmeasured)
+        {
+          (*it)->m_startErrorSoFar = error;
+          continue;
+        }
 
         if (error > maxError)
         {
@@ -3011,7 +3020,24 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   // measured anyway, so the error is adjusted here.
   const bool clockFollowsAudio{!stream->m_resampleMode && m_mode != MODE_RAW};
 
+  double error;
+  double threshold = 100;
+  // The error measured at the start of a stream is adjusted whatever the clock speed is.
+  double startThreshold = threshold;
+  if (stream->m_resampleMode)
+  {
+    threshold *= 2;
+    startThreshold = threshold;
+    if (stream->m_pClock)
+    {
+      double clockspeed = stream->m_pClock->GetClockSpeed();
+      if (clockspeed >= 1.05 || clockspeed <= 0.95)
+        threshold *= 5;
+    }
+  }
+
   double heldPad{0.0};
+  bool audible{false};
   if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
   {
     // the start sync measures against one published clock sync phase
@@ -3074,6 +3100,23 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
       }
       stream->m_seekStart = false;
     }
+    else if (m_mode != MODE_RAW && stream->m_startErrorSoFar)
+    {
+      // samples the start sync will not skip stay audible until it can measure; the silence an
+      // idle sink writes ahead of them may still be missing, so the error is up to a frame lower
+      const auto notSkipped = [&](double errorSoFar)
+      {
+        return fabs(errorSoFar) <= startThreshold ||
+               (clockFollowsAudio && !stream->m_drain && !stream->m_seekStart && errorSoFar < 0 &&
+                -errorSoFar <= MAX_LATE_START_MS && phasePeriod == 0);
+      };
+      const double sinkFrameMs =
+          m_mode == MODE_TRANSCODE
+              ? m_sinkFormat.m_streamInfo.GetDuration()
+              : static_cast<double>(m_sinkFormat.m_frames) * 1000 / m_sinkFormat.m_sampleRate;
+      audible = notSkipped(*stream->m_startErrorSoFar) &&
+                notSkipped(*stream->m_startErrorSoFar - sinkFrameMs);
+    }
   }
   else if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC && m_mode == MODE_PCM)
   {
@@ -3100,19 +3143,6 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     {
       stream->m_syncShift = shift;
       stream->m_syncError.SetErrorInterval(100ms);
-    }
-  }
-
-  double error;
-  double threshold = 100;
-  if (stream->m_resampleMode)
-  {
-    threshold *= 2;
-    if (stream->m_pClock)
-    {
-      double clockspeed = stream->m_pClock->GetClockSpeed();
-      if (clockspeed >= 1.05 || clockspeed <= 0.95)
-        threshold *= 5;
     }
   }
 
@@ -3208,7 +3238,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error of {:f}, start adjusting", error);
   }
 
-  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
+  if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE && !audible)
   {
     if (heldPad > 0)
     {
