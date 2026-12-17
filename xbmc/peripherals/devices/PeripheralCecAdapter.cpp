@@ -1436,7 +1436,8 @@ void CPeripheralCecAdapter::SetConfigurationFromSettings(void)
   m_configuration.clientVersion = LIBCEC_VERSION_TO_UINT(4, 0, 0);
 
   // device name 'XBMC'
-  snprintf(m_configuration.strDeviceName, 13, "%s", GetSettingString("device_name").c_str());
+  snprintf(m_configuration.strDeviceName, LIBCEC_OSD_NAME_SIZE, "%s",
+           GetSettingString("device_name").c_str());
 
   // set the primary device type
   m_configuration.deviceTypes.Clear();
