@@ -20,6 +20,7 @@ set(SOURCES ActorProtocol.cpp
             Digest.cpp
             DiscsUtils.cpp
             DolbyVisionRpu.cpp
+            DtbXml.cpp
             EndianSwap.cpp
             EmbeddedArt.cpp
             EpisodeUtils.cpp
@@ -111,6 +112,7 @@ set(HEADERS ActorProtocol.h
             Digest.h
             DiscsUtils.h
             DolbyVisionRpu.h
+            DtbXml.h
             EndianSwap.h
             EpisodeUtils.h
             EventStream.h
