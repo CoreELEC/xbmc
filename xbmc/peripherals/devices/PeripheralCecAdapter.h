@@ -242,6 +242,8 @@ private:
   bool m_bSendInactiveSource;
   bool m_bShutdownOnStandby;
   int m_iCec_func_config;
+  bool m_dtbDeviceNameRead{false};
+  std::string m_dtbDeviceName;
 };
 
 class CPeripheralCecAdapterUpdateThread : public CThread
