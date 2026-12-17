@@ -18,6 +18,7 @@ set(SOURCES ActorProtocol.cpp
             DatabaseUtils.cpp
             Digest.cpp
             DiscsUtils.cpp
+            DtbXml.cpp
             EndianSwap.cpp
             EmbeddedArt.cpp
             EpisodeUtils.cpp
@@ -107,6 +108,7 @@ set(HEADERS ActorProtocol.h
             DefaultArt.h
             Digest.h
             DiscsUtils.h
+            DtbXml.h
             EmojiUtils.h
             EndianSwap.h
             EpisodeUtils.h
