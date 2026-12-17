@@ -35,7 +35,7 @@
     <setting key="device_type" type="enum" value="36051" label="36013" lvalues="36051|36052|36053" order="20" />
     <setting key="appearance" type="addon" addontype="kodi.game.controller" value="game.controller.cec.adapter" configurable="0"/>
 
-    <setting key="device_name" type="string" value="CoreELEC" order="20" label="36060" />
+    <setting key="device_name" type="string" value="" order="20" label="36060" />
     <setting key="wakeup_cec_auto_power" type="bool" value="1" order="21" label="36061" />
     <setting key="wakeup_cec_streaming" type="bool" value="1" order="22" label="36062" />
     <setting key="wakeup_cec_active_route" type="bool" value="0" order="23" label="36063" />
