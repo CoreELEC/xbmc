@@ -29,9 +29,11 @@
 #include "pictures/GUIWindowSlideShow.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "utils/DtbXml.h"
 #include "utils/log.h"
 #include "interfaces/legacy/configini.h"
 
+#include <fstream>
 #include <mutex>
 #include <variant>
 
@@ -72,6 +74,12 @@ using namespace XBMCAddon;
 #define LOCALISED_ID_VOLUME_ALWAYS 20422
 
 #define LOCALISED_ID_NONE 231
+
+namespace
+{
+constexpr const char* DTBXML_CEC_OSD_NAME = "cec_osd_name";
+constexpr const char* DEFAULT_DEVICE_NAME = "CoreELEC";
+} // namespace
 
 /* time in seconds to suppress source activation after receiving OnStop */
 #define CEC_SUPPRESS_ACTIVATE_SOURCE_AFTER_ON_STOP 2
@@ -256,6 +264,22 @@ void CPeripheralCecAdapter::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event
 
 bool CPeripheralCecAdapter::InitialiseFeature(const PeripheralFeature feature)
 {
+  if (feature == FEATURE_CEC && !m_dtbDeviceNameRead)
+  {
+    m_dtbDeviceNameRead = true;
+    std::ifstream productDesc("/proc/device-tree/amhdmitx/vend_data/product_desc");
+    std::getline(productDesc, m_dtbDeviceName, '\0');
+
+    std::string deviceName = DTBXML::GetCustomValue(DTBXML_CEC_OSD_NAME);
+    if (deviceName.empty())
+      deviceName = !m_dtbDeviceName.empty() ? m_dtbDeviceName : GetSettingString("device_name");
+
+    if (deviceName.empty())
+      deviceName = DEFAULT_DEVICE_NAME;
+
+    SetSetting("device_name", deviceName, false);
+  }
+
   if (feature == FEATURE_CEC && !m_bStarted && GetSettingBool("enabled"))
   {
     // hide settings that have an override set
@@ -1242,6 +1266,24 @@ void CPeripheralCecAdapter::ResetButton(void)
 
 void CPeripheralCecAdapter::OnSettingChanged(const std::string& strChangedSetting)
 {
+  if (StringUtils::EqualsNoCase(strChangedSetting, "device_name"))
+  {
+    std::string deviceName =
+        DTBXML::SafeValue(GetSettingString("device_name").substr(0, LIBCEC_OSD_NAME_SIZE - 1));
+    if (!m_dtbDeviceName.empty())
+      CServiceBroker::GetJobManager()->Submit(
+          [deviceName] { DTBXML::SetCustomValue(DTBXML_CEC_OSD_NAME, deviceName); });
+
+    if (deviceName.empty())
+    {
+      deviceName = m_configuration.strDeviceName;
+      if (deviceName.empty())
+        deviceName = m_dtbDeviceName.empty() ? DEFAULT_DEVICE_NAME : m_dtbDeviceName;
+    }
+
+    SetSetting("device_name", deviceName, false);
+  }
+
   if (StringUtils::EqualsNoCase(strChangedSetting, "enabled"))
   {
     bool bEnabled(GetSettingBool("enabled"));
