@@ -539,6 +539,9 @@ std::unique_ptr<CTexture> CDVDFileInfo::ExtractThumbToTexture(const CFileItem& f
     return {};
   }
 
+  if (chapterNumber > 0 && demuxer->GetChapterCount() == 0)
+    return {};
+
   int nVideoStream = -1;
   int64_t demuxerId = -1;
   for (CDemuxStream* pStream : demuxer->GetStreams())
