@@ -13,6 +13,8 @@
 #include <exception>
 
 #include "ServiceBroker.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
 #include "cores/RetroPlayer/process/amlogic/RPProcessInfoAmlogic.h"
 #include "cores/RetroPlayer/rendering/VideoRenderers/RPRendererOpenGLES.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecAmlogic.h"
@@ -261,6 +263,13 @@ void CWinSystemAmlogic::HotplugEvent()
       }
     }
 
+    // RefreshResolutions() takes the mode of a playing video as the desktop mode
+    if (res != RES_DESKTOP)
+    {
+      const RESOLUTION_INFO desktop = CDisplaySettings::GetInstance().GetResolutionInfo(res);
+      CDisplaySettings::GetInstance().GetResolutionInfo(RES_DESKTOP) = desktop;
+    }
+
     CLog::Log(LOGDEBUG, "CWinSystemAmlogic - HotplugEvent, preferred mode: {}, display mode: {}",
       preferred_mode, CDisplaySettings::GetInstance().GetResolutionInfo(res).strId);
   }
@@ -271,6 +280,7 @@ void CWinSystemAmlogic::HotplugEvent()
   m_amlDisplay->SetHotPlug();
   CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(res, true);
   CServiceBroker::GetWinSystem()->GetGfxContext().ApplyModeChange(res);
+  CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->TriggerUpdateResolution();
 }
 
 void CWinSystemAmlogic::FDEventCallback(int id, int fd, short revents, void *data)
