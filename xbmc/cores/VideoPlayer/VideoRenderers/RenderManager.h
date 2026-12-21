@@ -179,6 +179,8 @@ protected:
   bool IsGuiLayer();
 
   bool Configure();
+  //! Video thread: waits until the render loop has configured the renderer or applied the switch
+  void WaitForStateEvent();
   void CreateRenderer();
   void DeleteRenderer();
 
@@ -230,6 +232,8 @@ protected:
   //! Under m_statelock: set by a trigger that carries the stream size (the hints at the open, or
   //! a halved frame rate), cleared once the next picture reaches Configure or the stream closes
   std::atomic_bool m_awaitConfigure{false};
+  //! The video thread waits in Configure for the render loop to apply the triggered switch
+  std::atomic_bool m_switchAtConfigure{false};
   bool m_bRenderGUI = true;
   bool m_renderedDebugOverlay = false;
   bool m_renderDebug = false;
