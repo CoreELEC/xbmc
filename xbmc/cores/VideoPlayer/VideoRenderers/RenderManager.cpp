@@ -1168,22 +1168,38 @@ void CRenderManager::UpdateResolution()
           CServiceBroker::GetGUI()->GetStereoscopicsManager().GetStereoModeByUser();
         STEREOSCOPIC_PLAYBACK_MODE playbackMode =
           static_cast<STEREOSCOPIC_PLAYBACK_MODE>(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE));
-        if (!m_picture.stereoMode.empty() && m_picture.stereoMode != "mono" &&
-            playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
-            user_stereo_mode == RenderStereoMode::UNDEFINED)
-          m_bTriggerUpdateResolution = false;
-
-        if (m_bTriggerUpdateResolution &&
-          CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_OFF && m_fps > 0.0f)
+        const bool adjust =
+            CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+                CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_OFF;
+        float fps = 0.0f;
+        int width = 0;
+        int height = 0;
+        std::string stereoMode;
+        StreamHdrType hdrType = StreamHdrType::HDR_TYPE_NONE;
+        bool apply = false;
         {
-          {
-            // a vsync step already past its m_switching test finishes its queue first
-            std::unique_lock lock(m_statelock);
-            m_switching = true;
-          }
-          CServiceBroker::GetWinSystem()->GetGfxContext().SetHDRType(m_picture.hdrType);
-          RESOLUTION res = CResolutionUtils::ChooseBestResolution(
-              m_fps, m_picture.iWidth, m_picture.iHeight, !m_picture.stereoMode.empty());
+          // the switch takes the hints with the trigger it consumes; a trigger set from here
+          // on asks for another switch, and a vsync step already past its m_switching test
+          // finishes its queue first
+          std::unique_lock lock(m_statelock);
+          fps = m_fps;
+          width = m_picture.iWidth;
+          height = m_picture.iHeight;
+          stereoMode = m_picture.stereoMode;
+          hdrType = m_picture.hdrType;
+          const bool ask = !stereoMode.empty() && stereoMode != "mono" &&
+                           playbackMode == STEREOSCOPIC_PLAYBACK_MODE_ASK &&
+                           user_stereo_mode == RenderStereoMode::UNDEFINED;
+          apply = !ask && m_bTriggerUpdateResolution && adjust && fps > 0.0f;
+          m_bTriggerUpdateResolution = false;
+          m_switching = apply;
+        }
+
+        if (apply)
+        {
+          CServiceBroker::GetWinSystem()->GetGfxContext().SetHDRType(hdrType);
+          RESOLUTION res =
+              CResolutionUtils::ChooseBestResolution(fps, width, height, !stereoMode.empty());
           CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(res, false);
           UpdateDisplayFps();
           UpdateLatencyTweak();
@@ -1194,7 +1210,6 @@ void CRenderManager::UpdateResolution()
           if (m_presenting)
             m_pRenderer->WakeVsyncPresent();
         }
-        m_bTriggerUpdateResolution = false;
         m_playerPort->VideoParamsChange();
       }
     }
@@ -1209,6 +1224,8 @@ bool CRenderManager::IsSwitchGateOpen() const
 
 void CRenderManager::TriggerUpdateResolution(float fps, int width, int height, std::string &stereomode)
 {
+  std::unique_lock lock(m_statelock);
+
   if (width)
   {
     m_fps = fps;
@@ -1216,10 +1233,7 @@ void CRenderManager::TriggerUpdateResolution(float fps, int width, int height, s
     m_picture.iHeight = height;
     m_picture.stereoMode = stereomode;
   }
-  {
-    std::unique_lock lock(m_statelock);
-    m_videostarted = std::chrono::system_clock::now();
-  }
+  m_videostarted = std::chrono::system_clock::now();
   m_bTriggerUpdateResolution = true;
 }
 
