@@ -147,7 +147,7 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
         m_orientation == orientation && m_NumberBuffers == buffers &&
         !m_pRenderer->ConfigChanged(picture))
     {
-      m_awaitConfigure = false;
+      bool needsSwitch = m_awaitConfigure.exchange(false);
       // HDR light metadata is deliberately not part of IsSameParams(): a change must never
       // force a reconfigure, but the renderer may push it live.
       if (liveHDRMetadata && (!m_picture.CompareLightMetadata(picture) ||
@@ -182,13 +182,17 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
           m_picture.SetParams(picture);
       }
 
-      if (m_fps != fps)
+      // the hints of a new stream can have set its rate already
+      if (needsSwitch || m_fps != fps)
       {
-        CLog::Log(LOGDEBUG, "CRenderManager::Configure - framerate changed from {:4.2f} to {:4.2f}",
-                  m_fps, fps);
+        if (m_fps != fps)
+          CLog::Log(LOGDEBUG,
+                    "CRenderManager::Configure - framerate changed from {:4.2f} to {:4.2f}", m_fps,
+                    fps);
         m_fps = fps;
         m_pRenderer->SetFps(fps);
         m_bTriggerUpdateResolution = true;
+        needsSwitch = true;
         // Clear stale vsync/late-frame state from the old framerate; CheckEnableClockSync() will recalibrate on the next FrameMove on the main thread.
         m_clockSync.Reset();
         // an audio start sync stays held until the vsync thread has seen the new framerate
@@ -199,6 +203,15 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
         m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
         m_lateframes = -1;
       }
+      if (!needsSwitch || !IsRefreshSwitchPending())
+        return true;
+
+      // the render loop sets the mode before this picture is queued
+      m_stateEvent.Reset();
+      m_switchAtConfigure = true;
+      lock.unlock();
+      WaitForStateEvent();
+      m_switchAtConfigure = false;
       return true;
     }
 
@@ -258,6 +271,21 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
     m_presentevent.notifyAll();
   }
 
+  WaitForStateEvent();
+
+  // a configure still in progress holds m_statelock, wait for it and use its result
+  std::unique_lock lock(m_statelock);
+  if (m_renderState != STATE_CONFIGURED)
+  {
+    CLog::Log(LOGWARNING, "CRenderManager::Configure - failed to configure");
+    return false;
+  }
+
+  return true;
+}
+
+void CRenderManager::WaitForStateEvent()
+{
   // a display mode switch or a delayed display reset the render loop runs meanwhile does not
   // count against the timeout
   const std::chrono::seconds timeout(m_render_timeout);
@@ -273,20 +301,10 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
       deadline = std::max({deadline, m_switchEnd + timeout, aml_display_reset_end() + timeout});
     if (deadline <= now)
     {
-      CLog::Log(LOGWARNING, "CRenderManager::Configure - timeout waiting for configure");
-      break;
+      CLog::Log(LOGWARNING, "CRenderManager::Configure - timeout waiting for the render loop");
+      return;
     }
   }
-
-  // a configure still in progress holds m_statelock, wait for it and use its result
-  std::unique_lock lock(m_statelock);
-  if (m_renderState != STATE_CONFIGURED)
-  {
-    CLog::Log(LOGWARNING, "CRenderManager::Configure - failed to configure");
-    return false;
-  }
-
-  return true;
 }
 
 bool CRenderManager::Configure()
@@ -570,7 +588,9 @@ void CRenderManager::PresentFromVsync()
   if (m_renderState != STATE_CONFIGURED || m_switching)
     return;
 
-  CheckEnableClockSync();
+  // the clock sync is judged once the mode of the new rate is set
+  if (!m_switchAtConfigure)
+    CheckEnableClockSync();
 
   std::unique_lock lock2(m_presentlock);
   const int planeSource = m_planeSource;
@@ -1179,6 +1199,8 @@ void CRenderManager::UpdateDisplayPeriod(double displayFps)
 
 void CRenderManager::UpdateResolution()
 {
+  // read once: a Configure sets it after its trigger
+  const bool switchAtConfigure = m_switchAtConfigure;
   if (m_bTriggerUpdateResolution)
   {
     if (CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() && CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenRoot())
@@ -1186,12 +1208,17 @@ void CRenderManager::UpdateResolution()
       bool switchNow = false;
       {
         std::unique_lock lock(m_statelock);
-        switchNow =
-            m_renderState == STATE_CONFIGURED && !m_awaitConfigure && IsSwitchGateOpen();
+        switchNow = m_renderState == STATE_CONFIGURED && !m_awaitConfigure &&
+                    (switchAtConfigure || IsSwitchGateOpen());
       }
       if (switchNow)
-        SwitchResolution(false);
+        SwitchResolution(switchAtConfigure);
     }
+  }
+  if (switchAtConfigure)
+  {
+    m_switchAtConfigure = false;
+    m_stateEvent.Set();
   }
 }
 
@@ -1227,7 +1254,8 @@ bool CRenderManager::SwitchResolution(bool atConfigure)
     // first
     std::unique_lock lock(m_statelock);
     // a switch for a new stream runs at its Configure
-    if (m_awaitConfigure || (!atConfigure && m_renderState == STATE_CONFIGURING))
+    if (m_awaitConfigure ||
+        (!atConfigure && (m_renderState == STATE_CONFIGURING || m_switchAtConfigure)))
       return true;
     fps = m_fps;
     width = m_picture.iWidth;
@@ -1712,15 +1740,15 @@ std::optional<double> CRenderManager::GetReleaseLead()
   std::unique_lock lock(m_statelock);
 
   // no lead while the render loop configures the renderer or switches the display mode
-  if (m_renderState == STATE_CONFIGURING || m_switching)
+  if (m_renderState == STATE_CONFIGURING || m_switching || m_switchAtConfigure)
     return {};
 
   if (m_renderState != STATE_CONFIGURED || !m_pRenderer || m_pRenderer->GetPresentLatency() < 0)
     return UNKNOWN_RELEASE_LEAD_MS;
 
-  // no lead until the display mode of a pending refresh switch is applied. A start picture the
-  // kernel took and reported as a frame opens the switch's gate by itself; any other start
-  // switches after the pictures the clock releases
+  // no lead until the display mode of a pending refresh switch is applied. Only a switch asked
+  // after the stream's Configure waits for the gate: a start picture the kernel took and reported
+  // as a frame opens it by itself; any other start switches after the pictures the clock releases
   const bool switchPending = IsRefreshSwitchPending();
   const bool gateOpen = switchPending && IsSwitchGateOpen();
 
