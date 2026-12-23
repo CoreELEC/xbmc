@@ -2804,6 +2804,9 @@ void CAMLCodec::CloseDecoder()
 
   ShowMainVideo(false);
 
+  if (am_private->video_format == VFORMAT_H264MVC)
+    aml_set_3d_video_mode(MODE_3D_DISABLE, false, 3);
+
   CloseAmlVideo();
 }
 
