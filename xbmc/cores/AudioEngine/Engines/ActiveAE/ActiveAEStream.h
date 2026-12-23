@@ -323,6 +323,8 @@ protected:
   int m_profile;
   int m_resampleMode;
   double m_resampleIntegral;
+  // the ratio last asked for by the player, 1.0 after a flush, for the buffers Configure makes
+  double m_resampleRatio{1.0};
   double m_clockSpeed;
   enum AVMatrixEncoding m_matrixEncoding;
   enum AVAudioServiceType m_audioServiceType;
