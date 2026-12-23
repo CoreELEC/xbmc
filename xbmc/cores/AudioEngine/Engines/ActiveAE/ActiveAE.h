@@ -195,6 +195,11 @@ public:
                   const std::list<CActiveAEStream*>& streams,
                   double mediaSpeed = 1.0,
                   int pauseMs = 0);
+  // adds the blocks an encoder put out and sets the time it holds for the next one
+  void AddEncoded(int blocks,
+                  double heldTime,
+                  const std::list<CActiveAEStream*>& streams,
+                  double mediaSpeed);
   void GetDelay(AEDelayStatus& status);
   /*!
    * \brief Speed of the samples between the engine and the sink's output.
@@ -219,6 +224,7 @@ public:
   float GetMaxDelay() const;
   float GetWaterLevel();
   int GetBufferedSamples();
+  double GetEncoderHeldTime();
   double GetSinkDelaySeconds();
   void SetSuspended(bool state);
   void SetCurrentSinkFormat(const AEAudioFormat& SinkFormat);
@@ -235,6 +241,7 @@ protected:
   float m_sinkLatency;
   int m_bufferedSamples;
   int m_bufferedPauseMs{0};
+  double m_encoderHeldTime{0.0};
   unsigned int m_sinkSampleRate;
   AEDelayStatus m_sinkDelay;
   std::atomic<unsigned int> m_sinkReports{0};
@@ -263,6 +270,8 @@ protected:
   std::vector<StreamStats> m_streamStats;
   // Output time in seconds of samples or, when not outputting PCM, packets
   double OutputTime(int samples) const;
+  // Output time in seconds of what the encoder holds and the sink did not take yet
+  double BufferedTime() const;
   struct QueuedOutput
   {
     double m_duration;

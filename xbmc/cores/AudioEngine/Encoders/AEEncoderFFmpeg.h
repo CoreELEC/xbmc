@@ -13,6 +13,8 @@
 /* ffmpeg re-defines this, so undef it to squash the warning */
 #undef restrict
 
+struct AVAudioFifo;
+
 class CAEEncoderFFmpeg: public IAEEncoder
 {
 public:
@@ -27,7 +29,8 @@ public:
   AVCodecID GetCodecID() override;
   unsigned int GetFrames() override;
 
-  int Encode(uint8_t* in, int in_size, uint8_t* out, int out_size) override;
+  int Encode(uint8_t** in, int samples, uint8_t* out, int out_size) override;
+  int GetHeldSamples() override;
   double GetDelay(unsigned int bufferSize) override;
 private:
   unsigned int BuildChannelLayout(const int64_t ffmap, CAEChannelInfo& layout);
@@ -37,6 +40,7 @@ private:
   unsigned int m_BitRate = 0;
   AEAudioFormat m_CurrentFormat;
   AVCodecContext* m_CodecCtx;
+  AVAudioFifo* m_fifo{nullptr};
   CAEChannelInfo m_Layout;
   int m_BufferSize = 0;
   int m_OutputSize = 0;

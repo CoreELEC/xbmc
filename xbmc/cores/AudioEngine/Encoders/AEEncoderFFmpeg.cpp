@@ -18,6 +18,7 @@
 
 extern "C"
 {
+#include <libavutil/audio_fifo.h>
 #include <libavutil/channel_layout.h>
 }
 
@@ -34,6 +35,7 @@ CAEEncoderFFmpeg::CAEEncoderFFmpeg() : m_CodecCtx(nullptr)
 CAEEncoderFFmpeg::~CAEEncoderFFmpeg()
 {
   Reset();
+  av_audio_fifo_free(m_fifo);
   avcodec_free_context(&m_CodecCtx);
 }
 
@@ -257,6 +259,14 @@ bool CAEEncoderFFmpeg::Initialize(AEAudioFormat& format, bool allow_planar_input
 
   format.m_frames = m_CodecCtx->frame_size;
   int channels = m_CodecCtx->ch_layout.nb_channels;
+
+  m_fifo = av_audio_fifo_alloc(m_CodecCtx->sample_fmt, channels, m_CodecCtx->frame_size);
+  if (!m_fifo)
+  {
+    avcodec_free_context(&m_CodecCtx);
+    return false;
+  }
+
   format.m_frameSize = channels * (CAEUtil::DataFormatToBits(format.m_dataFormat) >> 3);
   format.m_channelLayout = m_Layout;
 
@@ -272,6 +282,8 @@ bool CAEEncoderFFmpeg::Initialize(AEAudioFormat& format, bool allow_planar_input
 void CAEEncoderFFmpeg::Reset()
 {
   m_BufferSize = 0;
+  if (m_fifo)
+    av_audio_fifo_reset(m_fifo);
 }
 
 unsigned int CAEEncoderFFmpeg::GetBitRate()
@@ -289,7 +301,7 @@ unsigned int CAEEncoderFFmpeg::GetFrames()
   return m_NeededFrames;
 }
 
-int CAEEncoderFFmpeg::Encode(uint8_t *in, int in_size, uint8_t *out, int out_size)
+int CAEEncoderFFmpeg::Encode(uint8_t** in, int samples, uint8_t* out, int out_size)
 {
   int size = 0;
   int err = AVERROR_UNKNOWN;
@@ -299,12 +311,13 @@ int CAEEncoderFFmpeg::Encode(uint8_t *in, int in_size, uint8_t *out, int out_siz
   if (!m_CodecCtx)
     return size;
 
+  av_audio_fifo_write(m_fifo, reinterpret_cast<void**>(in), samples);
+  if (av_audio_fifo_size(m_fifo) < m_CodecCtx->frame_size)
+    return size;
+
   try
   {
-    /* allocate the input frame and output packet
-     * sadly, we have to alloc/dealloc it everytime since we have no guarantee the
-     * data argument will be constant over iterated calls and the frame needs to
-     * setup pointers inside data */
+    /* allocate the input frame and output packet */
     frame = av_frame_alloc();
     pkt = av_packet_alloc();
     if (!frame || !pkt)
@@ -316,9 +329,13 @@ int CAEEncoderFFmpeg::Encode(uint8_t *in, int in_size, uint8_t *out, int out_siz
     frame->format = m_CodecCtx->sample_fmt;
     av_channel_layout_uninit(&frame->ch_layout);
     av_channel_layout_copy(&frame->ch_layout, &m_CodecCtx->ch_layout);
-    int channelNum = m_CodecCtx->ch_layout.nb_channels;
 
-    avcodec_fill_audio_frame(frame, channelNum, m_CodecCtx->sample_fmt, in, in_size, 0);
+    err = av_frame_get_buffer(frame, 0);
+    if (err < 0)
+      throw FFMpegException("Failed to allocate the samples for encoding (error '{}')",
+                            FFMpegErrorToString(err));
+
+    av_audio_fifo_read(m_fifo, reinterpret_cast<void**>(frame->data), frame->nb_samples);
 
     /* encode it */
     err = avcodec_send_frame(m_CodecCtx, frame);
@@ -367,6 +384,11 @@ int CAEEncoderFFmpeg::Encode(uint8_t *in, int in_size, uint8_t *out, int out_siz
 
   /* return the number of frames used */
   return size;
+}
+
+int CAEEncoderFFmpeg::GetHeldSamples()
+{
+  return m_fifo ? av_audio_fifo_size(m_fifo) : 0;
 }
 
 double CAEEncoderFFmpeg::GetDelay(unsigned int bufferSize)
