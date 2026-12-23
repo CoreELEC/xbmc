@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "interfaces/IAnnouncer.h"
 #include "threads/CriticalSection.h"
 #include "threads/Thread.h"
 
@@ -23,18 +22,15 @@ class CLibInputPointer;
 class CLibInputSettings;
 class CLibInputTouch;
 
-class CLibInputHandler : CThread, public ANNOUNCEMENT::IAnnouncer
+class CLibInputHandler : CThread
 {
 public:
   CLibInputHandler();
   ~CLibInputHandler() override;
 
-  void Announce(ANNOUNCEMENT::AnnouncementFlag flag,
-                const std::string& sender,
-                const std::string& message,
-                const CVariant& data) override;
-
   void Start();
+  void Suspend();
+  void Resume();
 
   bool SetKeymap(const std::string& layout);
 
@@ -46,7 +42,7 @@ private:
 
   CCriticalSection m_libinputSection;
   udev *m_udev;
-  libinput *m_li;
+  libinput *m_li{nullptr};
   int m_liFd;
 
   std::unique_ptr<CLibInputKeyboard> m_keyboard;
