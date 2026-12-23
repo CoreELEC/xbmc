@@ -69,14 +69,19 @@ public:
   virtual unsigned int GetFrames() = 0;
 
   /**
-   * Encodes the supplied samples into a provided buffer
-   * @param in the PCM samples encoder requested format
-   * @param in_size input buffer size
-   * @param output buffer
+   * Takes samples and encodes a block into a provided buffer once GetFrames() samples are held
+   * @param in the planes of PCM samples in the encoder requested format
+   * @param samples number of samples per channel, at most GetFrames()
+   * @param out output buffer
    * @param out_size output buffer size
-   * @return size of encoded data
+   * @return size of encoded data, 0 if the samples complete no block
    */
-  virtual int Encode (uint8_t *in, int in_size, uint8_t *out, int out_size) = 0;
+  virtual int Encode(uint8_t** in, int samples, uint8_t* out, int out_size) = 0;
+
+  /**
+   * Return the number of samples per channel held for the next block
+   */
+  virtual int GetHeldSamples() = 0;
 
   /**
    * Get the delay in seconds

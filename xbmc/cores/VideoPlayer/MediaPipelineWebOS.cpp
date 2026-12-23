@@ -1871,7 +1871,7 @@ void CMediaPipelineWebOS::ProcessAudio()
                 p->m_packet->iSize = maxSize;
                 p->m_packet->iStreamId = RESAMPLED_STREAM_ID;
                 p->m_packet->iSize =
-                    m_audioEncoder->Encode(buf->pkt->data[0], buf->pkt->planes * buf->pkt->linesize,
+                    m_audioEncoder->Encode(buf->pkt->data, buf->pkt->max_nb_samples,
                                            p->m_packet->pData, p->m_packet->iSize);
                 buf->Return();
                 if (!canConsume || !FeedAudioData(p, queueFull))
