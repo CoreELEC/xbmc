@@ -89,7 +89,6 @@ void CEngineStats::Reset(unsigned int sampleRate, bool pcm)
   m_sinkSampleRate = sampleRate;
   m_bufferedSamples = 0;
   m_bufferedPauseMs = 0;
-  m_suspended = false;
   m_encoderHeldTime = 0.0;
   m_pcmOutput = pcm;
   m_queuedOutput.clear();
@@ -980,6 +979,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           return;
         case CActiveAEControlProtocol::STREAMRESAMPLERATIO:
           par = reinterpret_cast<MsgStreamParameter*>(msg->data);
+          par->stream->m_resampleRatio = par->parameter.double_par;
           if (par->stream->m_processingBuffers)
           {
             par->stream->m_processingBuffers->SetRR(par->parameter.double_par, m_settings.atempoThreshold);
@@ -1025,18 +1025,22 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
             SoundState st = {sound, 0};
             m_sounds_playing.push_back(st);
             m_extTimeout = 0ms;
-            m_state = AE_TOP_CONFIGURED_PLAY;
+            if (m_state != AE_TOP_CONFIGURED_SUSPEND)
+              m_state = AE_TOP_CONFIGURED_PLAY;
           }
           return;
         case CActiveAEDataProtocol::NEWSTREAM:
           MsgStreamNew *streamMsg;
           CActiveAEStream *stream;
           streamMsg = reinterpret_cast<MsgStreamNew*>(msg->data);
-          stream = CreateStream(streamMsg);
+          stream = m_extSuspended ? nullptr : CreateStream(streamMsg);
           if(stream)
           {
             msg->Reply(CActiveAEDataProtocol::ACC, &stream, sizeof(CActiveAEStream*));
             LoadSettings(&streamMsg->format);
+            // the Configure at the display reset makes the buffers
+            if (m_state == AE_TOP_CONFIGURED_SUSPEND)
+              return;
             Configure();
             if (!m_extError)
             {
@@ -1090,7 +1094,8 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
             m_extDrain = true;
           }
           m_extTimeout = 0ms;
-          m_state = AE_TOP_CONFIGURED_PLAY;
+          if (m_state != AE_TOP_CONFIGURED_SUSPEND)
+            m_state = AE_TOP_CONFIGURED_PLAY;
           return;
         case CActiveAEDataProtocol::DRAINSTREAM:
           stream = *(CActiveAEStream**)msg->data;
@@ -1373,26 +1378,24 @@ void CActiveAE::Process()
       gotMsg = true;
       port = &m_sink.m_dataPort;
     }
+    // check data port
+    else if ((!m_extDeferData || m_state == AE_TOP_CONFIGURED_SUSPEND) &&
+             m_dataPort.ReceiveOutMessage(&msg))
+    {
+      gotMsg = true;
+      port = &m_dataPort;
+    }
+    // stream data ports
     else if (!m_extDeferData)
     {
-      // check data port
-      if (m_dataPort.ReceiveOutMessage(&msg))
+      std::list<CActiveAEStream*>::iterator it;
+      for (it = m_streams.begin(); it != m_streams.end(); ++it)
       {
-        gotMsg = true;
-        port = &m_dataPort;
-      }
-      // stream data ports
-      else
-      {
-        std::list<CActiveAEStream*>::iterator it;
-        for(it=m_streams.begin(); it!=m_streams.end(); ++it)
+        if ((*it)->m_streamPort->ReceiveOutMessage(&msg))
         {
-          if((*it)->m_streamPort->ReceiveOutMessage(&msg))
-          {
-            gotMsg = true;
-            port = &m_dataPort;
-            break;
-          }
+          gotMsg = true;
+          port = &m_dataPort;
+          break;
         }
       }
     }
@@ -1662,7 +1665,7 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
         // if input format does not follow ffmpeg channel mask, we may need to remap channels
         (*it)->InitRemapper();
       }
-      double resampleRatio = 1.0;
+      double resampleRatio = (*it)->m_resampleRatio;
       std::deque<CSampleBuffer*> keptSamples;
       if (initSink && (*it)->m_processingBuffers)
       {
@@ -1888,7 +1891,8 @@ void CActiveAE::SFlushStream(CActiveAEStream *stream)
     stream->m_processingSamples.front()->Return();
     stream->m_processingSamples.pop_front();
   }
-  stream->m_processingBuffers->Flush();
+  if (stream->m_processingBuffers)
+    stream->m_processingBuffers->Flush();
   stream->m_streamPort->Purge();
   stream->m_bufferedTime = 0.0;
   m_stats.TakeSyncPaused(stream);
@@ -1907,6 +1911,7 @@ void CActiveAE::SFlushStream(CActiveAEStream *stream)
   // Synchronously reset servo state to prevent stale cache interaction.
   // This MUST be done before m_stats.UpdateStream(stream) is called.
   stream->m_resampleIntegral = 0.0;
+  stream->m_resampleRatio = 1.0;
   if (stream->m_processingBuffers)
   {
     stream->m_processingBuffers->SetRR(1.0, m_settings.atempoThreshold);
@@ -2024,9 +2029,10 @@ void CActiveAE::ChangeResamplers()
   std::list<CActiveAEStream*>::iterator it;
   for(it=m_streams.begin(); it!=m_streams.end(); ++it)
   {
-    (*it)->m_processingBuffers->ConfigureResampler(
-        m_settings.normalizelevels, m_settings.stereoupmix, m_settings.resampleQuality,
-        m_settings.mixSubLevel);
+    if ((*it)->m_processingBuffers)
+      (*it)->m_processingBuffers->ConfigureResampler(
+          m_settings.normalizelevels, m_settings.stereoupmix, m_settings.resampleQuality,
+          m_settings.mixSubLevel);
   }
 }
 
@@ -4315,9 +4321,6 @@ IAE::StreamPtr CActiveAE::MakeStream(AEAudioFormat& audioFormat,
   {
     return nullptr;
   }
-
-  if (IsSuspended())
-    return NULL;
 
   //! @todo pass number of samples in audio packet
 

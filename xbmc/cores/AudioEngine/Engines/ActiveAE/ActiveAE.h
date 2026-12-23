@@ -247,7 +247,7 @@ protected:
   unsigned int m_sinkSampleRate;
   AEDelayStatus m_sinkDelay;
   std::atomic<unsigned int> m_sinkReports{0};
-  bool m_suspended;
+  bool m_suspended{false};
   AEAudioFormat m_sinkFormat;
   bool m_pcmOutput;
   bool m_sinkNeedIecPack{false};
