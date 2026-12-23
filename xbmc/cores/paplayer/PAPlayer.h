@@ -135,6 +135,7 @@ private:
   StreamList          m_streams;             /* playing streams */
   StreamList          m_finishing;           /* finishing streams */
   int m_jobCounter = 0;
+  std::atomic_bool m_isClosing{false}; /* true while CloseFile waits for the jobs */
   CEvent              m_jobEvent;
   int64_t m_newForcedPlayerTime = -1;
   int64_t m_newForcedTotalTime = -1;
