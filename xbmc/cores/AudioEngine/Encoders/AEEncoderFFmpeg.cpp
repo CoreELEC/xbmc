@@ -272,8 +272,6 @@ bool CAEEncoderFFmpeg::Initialize(AEAudioFormat& format, bool allow_planar_input
 
   m_CurrentFormat = format;
   m_NeededFrames = format.m_frames;
-  m_OutputRatio   = (double)m_NeededFrames / m_OutputSize;
-  m_SampleRateMul = 1.0 / (double)m_CodecCtx->sample_rate;
 
   CLog::Log(LOGINFO, "CAEEncoderFFmpeg::Initialize - {} encoder ready", m_CodecName);
   return true;
@@ -281,7 +279,6 @@ bool CAEEncoderFFmpeg::Initialize(AEAudioFormat& format, bool allow_planar_input
 
 void CAEEncoderFFmpeg::Reset()
 {
-  m_BufferSize = 0;
   if (m_fifo)
     av_audio_fifo_reset(m_fifo);
 }
@@ -391,15 +388,11 @@ int CAEEncoderFFmpeg::GetHeldSamples()
   return m_fifo ? av_audio_fifo_size(m_fifo) : 0;
 }
 
-double CAEEncoderFFmpeg::GetDelay(unsigned int bufferSize)
+double CAEEncoderFFmpeg::GetDelay()
 {
   if (!m_CodecCtx)
     return 0;
 
-  int frames = m_CodecCtx->delay;
-  if (m_BufferSize)
-    frames += m_NeededFrames;
-
-  return ((double)frames + ((double)bufferSize * m_OutputRatio)) * m_SampleRateMul;
+  return static_cast<double>(m_CodecCtx->initial_padding) / m_CodecCtx->sample_rate;
 }
 

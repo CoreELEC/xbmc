@@ -31,7 +31,7 @@ public:
 
   int Encode(uint8_t** in, int samples, uint8_t* out, int out_size) override;
   int GetHeldSamples() override;
-  double GetDelay(unsigned int bufferSize) override;
+  double GetDelay() override;
 private:
   unsigned int BuildChannelLayout(const int64_t ffmap, CAEChannelInfo& layout);
 
@@ -42,10 +42,6 @@ private:
   AVCodecContext* m_CodecCtx;
   AVAudioFifo* m_fifo{nullptr};
   CAEChannelInfo m_Layout;
-  int m_BufferSize = 0;
-  int m_OutputSize = 0;
-  double m_OutputRatio = 0.0;
-  double m_SampleRateMul = 0.0;
   unsigned int m_NeededFrames = 0;
 };
 
