@@ -1168,6 +1168,11 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           // the caller resumes playback once this returns
           msg->Reply(CActiveAEControlProtocol::ACC);
           return;
+        case CActiveAEControlProtocol::RECONFIGURE:
+          // the sink stays closed, the Configure that ends the suspend opens it with the settings
+          LoadSettings();
+          ChangeResamplers();
+          return;
         case CActiveAEControlProtocol::DEVICECHANGE:
         case CActiveAEControlProtocol::DEFAULTDEVICECHANGE:
         case CActiveAEControlProtocol::DEVICECOUNTCHANGE:
