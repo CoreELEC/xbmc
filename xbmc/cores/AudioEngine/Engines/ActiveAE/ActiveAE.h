@@ -225,6 +225,7 @@ public:
   float GetWaterLevel();
   int GetBufferedSamples();
   double GetEncoderHeldTime();
+  void SetEncoderDelay(double delay);
   double GetSinkDelaySeconds();
   void SetSuspended(bool state);
   void SetCurrentSinkFormat(const AEAudioFormat& SinkFormat);
@@ -242,6 +243,7 @@ protected:
   int m_bufferedSamples;
   int m_bufferedPauseMs{0};
   double m_encoderHeldTime{0.0};
+  double m_encoderDelay{0.0};
   unsigned int m_sinkSampleRate;
   AEDelayStatus m_sinkDelay;
   std::atomic<unsigned int> m_sinkReports{0};
@@ -270,7 +272,7 @@ protected:
   std::vector<StreamStats> m_streamStats;
   // Output time in seconds of samples or, when not outputting PCM, packets
   double OutputTime(int samples) const;
-  // Output time in seconds of what the encoder holds and the sink did not take yet
+  // Output time in seconds from the encoder's input to the sink's
   double BufferedTime() const;
   struct QueuedOutput
   {

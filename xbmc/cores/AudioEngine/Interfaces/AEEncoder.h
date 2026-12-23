@@ -84,10 +84,9 @@ public:
   virtual int GetHeldSamples() = 0;
 
   /**
-   * Get the delay in seconds
-   * @param bufferSize how much encoded data the caller has buffered to add to the delay
-   * @return the delay in seconds including any un-fetched encoded data
+   * Get the time by which the encoded sound is later than the samples, without the held samples
+   * @return the delay in seconds
    */
-  virtual double GetDelay(unsigned int bufferSize) = 0;
+  virtual double GetDelay() = 0;
 };
 
