@@ -38,6 +38,8 @@ public:
 
   bool DestroyWindow() override;
   bool MessagePump() override;
+  void OnSleep() override;
+  void OnWake() override;
   void UpdateResolutions() override;
   bool IsHDRDisplay() override;
   CHDRCapabilities GetDisplayHDRCapabilities() const override;
