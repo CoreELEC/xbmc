@@ -2600,6 +2600,16 @@ bool CActiveAE::RunStages()
             mix = (*it)->m_processingBuffers->m_outputSamples.front();
             (*it)->m_processingBuffers->m_outputSamples.pop_front();
 
+            // the shorter buffer goes on in silence
+            if (mix->pkt->nb_samples > out->pkt->nb_samples)
+            {
+              const int start = out->pkt->nb_samples * out->pkt->bytes_per_sample *
+                                out->pkt->config.channels / out->pkt->planes;
+              for (int i = 0; i < out->pkt->planes; i++)
+                memset(out->pkt->data[i] + start, 0, out->pkt->linesize - start);
+              out->pkt->nb_samples = mix->pkt->nb_samples;
+            }
+
             int nb_floats = mix->pkt->nb_samples * mix->pkt->config.channels / mix->pkt->planes;
             int nb_loops = 1;
             float fadingStep = 0.0f;
@@ -2623,8 +2633,8 @@ bool CActiveAE::RunStages()
             // we need to run on a per sample basis
             if ((*it)->m_amplify != 1.0f || !(*it)->m_processingBuffers->DoesNormalize())
             {
-              nb_floats = out->pkt->config.channels / out->pkt->planes;
-              nb_loops = out->pkt->nb_samples;
+              nb_floats = mix->pkt->config.channels / mix->pkt->planes;
+              nb_loops = mix->pkt->nb_samples;
             }
 
             for(int i=0; i<nb_loops; i++)
