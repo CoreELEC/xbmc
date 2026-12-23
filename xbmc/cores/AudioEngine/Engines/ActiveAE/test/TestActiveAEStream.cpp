@@ -45,7 +45,7 @@ class CToneBuffers
 public:
   CToneBuffers() : m_input(Format()), m_buffers(Format(), OutputFormat(), AE_QUALITY_MID) {}
 
-  // With fillPackets, packets are filled as with several streams or transcoding
+  // With fillPackets, packets are filled as with several streams
   bool Create(bool fillPackets)
   {
     // As for a stream synced by resampling
