@@ -29,8 +29,7 @@ constexpr int PLANE_PRESENT_VSYNCS = 2;
 } // namespace
 
 CRendererAML::CRendererAML()
- : m_prevVPts(DVD_NOPTS_VALUE)
- , m_bConfigured(false)
+ : m_bConfigured(false)
 {
   CLog::Log(LOGINFO, "Constructing CRendererAML");
 }
@@ -209,7 +208,6 @@ bool CRendererAML::Supports(ERENDERFEATURE feature) const
 void CRendererAML::Reset()
 {
   std::array<int, 2> reset_arr[m_numRenderBuffers];
-  m_prevVPts = DVD_NOPTS_VALUE;
 
   {
     std::lock_guard<std::mutex> lock(m_pendingGeometryLock);
@@ -233,13 +231,7 @@ void CRendererAML::Reset()
     });
 
   for (int i = 0; i < m_numRenderBuffers; ++i)
-  {
-    if (m_buffers[reset_arr[i][0]].videoBuffer)
-    {
-      m_buffers[reset_arr[i][0]].videoBuffer->Release();
-      m_buffers[reset_arr[i][0]].videoBuffer = nullptr;
-    }
-  }
+    ReleaseBuffer(reset_arr[i][0]);
 }
 
 bool CRendererAML::Flush(bool saveBuffers)
@@ -252,30 +244,25 @@ bool CRendererAML::Flush(bool saveBuffers)
 std::shared_ptr<CAMLCodec> CRendererAML::QueueFrame(int index, bool setVideoRect, bool* drop)
 {
   CAMLVideoBuffer *amli = dynamic_cast<CAMLVideoBuffer *>(m_buffers[index].videoBuffer);
+  // each frame is released once, the move of its codec marks it
   if(amli && amli->m_amlCodec)
   {
-    uint64_t pts = amli->m_omxPts;
     const bool newDecoder = m_prevCodec.lock() != amli->m_amlCodec;
-    // a new decoder can start at the pts the previous one ended on
-    if (pts != m_prevVPts || newDecoder)
-    {
-      const bool dropFrame = newDecoder && amli->m_amlCodec->IsRealtimeStream();
-      if (drop)
-        *drop = dropFrame;
+    const bool dropFrame = newDecoder && amli->m_amlCodec->IsRealtimeStream();
+    if (drop)
+      *drop = dropFrame;
 
-      amli->m_amlCodec->ReleaseFrame(amli->m_bufferIndex, dropFrame);
-      if (!dropFrame)
-      {
-        m_releasedToken = amli->m_metadataToken;
-        m_releasedMeta = amli->m_metadata;
-      }
-      if (setVideoRect)
-        amli->m_amlCodec->SetVideoRect(m_sourceRect, m_destRect);
-      m_prevCodec = amli->m_amlCodec;
-      std::shared_ptr<CAMLCodec> codec = std::move(amli->m_amlCodec); //Mark frame as processed
-      m_prevVPts = pts;
-      return codec;
+    amli->m_amlCodec->ReleaseFrame(amli->m_bufferIndex, dropFrame);
+    if (!dropFrame)
+    {
+      m_releasedToken = amli->m_metadataToken;
+      m_releasedMeta = amli->m_metadata;
     }
+    if (setVideoRect)
+      amli->m_amlCodec->SetVideoRect(m_sourceRect, m_destRect);
+    m_prevCodec = amli->m_amlCodec;
+    std::shared_ptr<CAMLCodec> codec = std::move(amli->m_amlCodec); //Mark frame as processed
+    return codec;
   }
   return nullptr;
 }
