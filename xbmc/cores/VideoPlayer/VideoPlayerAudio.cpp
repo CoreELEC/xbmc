@@ -169,7 +169,7 @@ void CVideoPlayerAudio::CloseStream(bool bWaitForBuffers)
   if (bWait)
   {
     m_bStop = false;
-    m_audioSink.Drain();
+    m_audioSink.Drain(true);
     m_bStop = true;
   }
   else
@@ -386,6 +386,10 @@ void CVideoPlayerAudio::Process()
     else if (pMsg->IsType(CDVDMsg::GENERAL_EOF))
     {
       CLog::Log(LOGDEBUG, "CVideoPlayerAudio - CDVDMsg::GENERAL_EOF");
+      // the end of the sound waits in a part-filled buffer until a drain sends it; a stream still
+      // in its start sync leaves that to the drain at the close
+      if (m_audioSink.IsInSync() && !CServiceBroker::GetActiveAE()->IsSuspended())
+        m_audioSink.Drain(false);
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_SETSPEED))
     {
@@ -437,7 +441,7 @@ void CVideoPlayerAudio::Process()
       {
         if (m_syncState != IDVDStreamPlayer::SYNC_STARTING)
         {
-          m_audioSink.Drain();
+          m_audioSink.Drain(true);
           m_audioSink.Flush();
           audioframe.nb_frames = 0;
         }
@@ -532,7 +536,7 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
     if (!m_audioSink.IsValidFormat(audioframe))
     {
       if (m_speed)
-        m_audioSink.Drain();
+        m_audioSink.Drain(true);
 
       m_audioSink.Destroy(false);
 
