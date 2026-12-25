@@ -1599,6 +1599,7 @@ void CVideoPlayer::Prepare()
   m_SpeedState.Reset(DVD_NOPTS_VALUE);
   m_seekStart = false;
   m_inputEnded = false;
+  m_audioInputEndSent = false;
   m_offset_pts = 0;
   m_CurrentAudio.lastdts = DVD_NOPTS_VALUE;
   m_CurrentVideo.lastdts = DVD_NOPTS_VALUE;
@@ -2049,6 +2050,13 @@ void CVideoPlayer::Process()
       // if we are caching, start playing it again
       SetCaching(CACHESTATE_DONE);
 
+      if (m_CurrentAudio.id >= 0 && !m_audioInputEndSent && !m_VideoPlayerAudio->HasData() &&
+          !m_VideoPlayerVideo->HasData())
+      {
+        m_VideoPlayerAudio->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::GENERAL_EOF));
+        m_audioInputEndSent = true;
+      }
+
       // while players are still playing, keep going to allow seekbacks
       if (m_VideoPlayerAudio->HasData() ||
           m_VideoPlayerVideo->HasData())
@@ -2253,6 +2261,7 @@ void CVideoPlayer::ProcessAudioData(CDemuxStream* pStream, DemuxPacket* pPacket)
     pPacket->iSize, pPacket->dts/DVD_TIME_BASE, pPacket->pts/DVD_TIME_BASE, pPacket->duration/1000.0, m_clock.GetClock() / DVD_TIME_BASE, drop, m_VideoPlayerAudio->GetLevel());
 
   m_VideoPlayerAudio->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
+  m_audioInputEndSent = false;
 
   if (!drop)
     m_CurrentAudio.packets++;
@@ -5228,6 +5237,7 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   m_startHeldForLead = false;
   m_seekStart = false;
   m_inputEnded = false;
+  m_audioInputEndSent = false;
   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
 
   double startpts;
