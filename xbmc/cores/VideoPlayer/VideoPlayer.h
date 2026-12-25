@@ -693,6 +693,8 @@ protected:
 
   std::optional<std::chrono::steady_clock::time_point> m_syncWait;
   bool m_startHeldForLead{false};
+  // the demuxer has no more for now, the players play out what they hold
+  bool m_inputEnded{false};
 
   CEdl m_Edl;
   bool m_SkipCommercials;
