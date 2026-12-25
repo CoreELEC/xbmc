@@ -300,6 +300,13 @@ bool CVideoPlayerVideo::IsInited() const
 
 inline void CVideoPlayerVideo::SendMessage(std::shared_ptr<CDVDMsg> pMsg, int priority)
 {
+  // a drain is pending until its message is gone, after its last step or in a flush
+  if (pMsg->IsType(CDVDMsg::VIDEO_DRAIN))
+  {
+    ++m_pendingDrains;
+    pMsg =
+        std::shared_ptr<CDVDMsg>(pMsg.get(), [this, msg = pMsg](CDVDMsg*) { --m_pendingDrains; });
+  }
   m_messageQueue.Put(pMsg, priority);
   m_processInfo.SetLevelVQ(m_messageQueue.GetLevel());
 }
@@ -565,7 +572,12 @@ void CVideoPlayerVideo::Process()
     }
     else if (pMsg->IsType(CDVDMsg::VIDEO_DRAIN))
     {
-      drainStep(pMsg);
+      if (!drainStep(pMsg))
+      {
+        // the player reads the pending drains when this wakes it
+        pMsg.reset();
+        m_messageParent.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_STREAM_DRAINED));
+      }
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_PAUSE))
     {
