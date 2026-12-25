@@ -3438,6 +3438,18 @@ CDVDVideoCodec::VCReturn CAMLCodec::GetPicture(VideoPicture *pVideoPicture)
   return CDVDVideoCodec::VC_BUFFER;
 }
 
+void CAMLCodec::SetDrain(bool drain)
+{
+  // the decoder has no input in a drain, its silence there does not count for the decoder timeout
+  const auto now = std::chrono::system_clock::now();
+  if (drain && !m_drain)
+    m_tp_drain = now;
+  else if (!drain && m_drain)
+    m_tp_last_frame += now - std::max(m_tp_drain, m_tp_last_frame);
+
+  m_drain = drain;
+}
+
 void CAMLCodec::SetSpeed(int speed)
 {
   if (m_speed == speed)
