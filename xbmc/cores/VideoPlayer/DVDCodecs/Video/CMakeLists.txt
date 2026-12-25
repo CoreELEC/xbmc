@@ -1,8 +1,18 @@
-set(SOURCES AddonVideoCodec.cpp
+set(SOURCES AM9Codec.cpp
+            AddonVideoCodec.cpp
             DVDVideoCodec.cpp
             DVDVideoCodecFFmpeg.cpp)
 
-set(HEADERS AddonVideoCodec.h
+# edge264-mvc, provided by the distribution
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/edge264/src/edge264mvc.c)
+  list(APPEND SOURCES edge264/src/edge264mvc.c)
+  set_source_files_properties(edge264/src/edge264mvc.c PROPERTIES
+    COMPILE_OPTIONS "-std=gnu11;-fwrapv;-flax-vector-conversions;-Wno-override-init;-Wno-error=sign-compare"
+    SKIP_PRECOMPILE_HEADERS ON SKIP_UNITY_BUILD_INCLUSION ON)
+endif()
+
+set(HEADERS AM9Align.h AM9Codec.h AM9Cadence.h AM9MVC.h AM9Motion.h
+            AddonVideoCodec.h
             DVDVideoCodec.h
             DVDVideoCodecFFmpeg.h
             DVDVideoPP.h)

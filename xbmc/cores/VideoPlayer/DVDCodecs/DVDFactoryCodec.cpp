@@ -19,6 +19,7 @@
 #include "Overlay/DVDOverlayCodecTX3G.h"
 #include "Overlay/DVDOverlayCodecText.h"
 #include "Overlay/OverlayCodecWebVTT.h"
+#include "Video/AM9Codec.h"
 #include "Video/AddonVideoCodec.h"
 #include "Video/DVDVideoCodec.h"
 #include "Video/DVDVideoCodecFFmpeg.h"
@@ -67,6 +68,9 @@ std::unique_ptr<CDVDVideoCodec> CDVDFactoryCodec::CreateVideoCodec(CDVDStreamInf
     }
     return nullptr;
   }
+
+  if (auto memc = AM9::Create(processInfo, hint, options))
+    return memc;
 
   // platform specific video decoders
   if (!(hint.codecOptions & CODEC_FORCE_SOFTWARE))

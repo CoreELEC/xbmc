@@ -9,6 +9,8 @@
 #include "VideoPlayer.h"
 
 #include "DVDCodecs/DVDCodecUtils.h"
+#include "DVDCodecs/Video/AM9Codec.h"
+#include "DVDCodecs/Video/AM9Cadence.h"
 #include "DVDDemuxers/DVDDemux.h"
 #include "DVDDemuxers/DVDDemuxCC.h"
 #include "DVDDemuxers/DVDDemuxFFmpeg.h"
@@ -5018,7 +5020,17 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
                                                    (double)DVD_TIME_BASE * hint.fpsscale /
                                                    (hint.fpsrate * (hint.interlaced ? 2 : 1)));
 
-      m_renderManager.TriggerUpdateResolution(framerate, hint.width, hint.height, hint.stereo_mode);
+      const int am9Level=AM9::Level(hint);
+      CLog::Log(LOGINFO,"AM9 display request level={} stereo='{}' source={}x{} fps={:.3f}",
+                am9Level,hint.stereo_mode,hint.width,hint.height,framerate);
+      if (am9Level)
+      {
+        std::string stereoMode;
+        m_renderManager.TriggerUpdateResolution(static_cast<float>(AM9::PlaybackCadence(framerate, AM9::StereoSource(hint)).fps), 3840,
+                                                2160, stereoMode);
+      }
+      else
+        m_renderManager.TriggerUpdateResolution(framerate, hint.width, hint.height, hint.stereo_mode);
     }
   }
 

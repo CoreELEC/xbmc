@@ -41,10 +41,26 @@ struct DoviRpu
   std::vector<uint8_t> data;
 };
 
+// Source pair of an interpolated picture, empty without interpolation
+namespace AM9 { struct AdlaFlow; }
+struct AM9FrameInfo
+{
+  std::shared_ptr<CVideoBuffer> future;
+  std::shared_ptr<AM9::AdlaFlow> adla;
+  unsigned filmSteps{};
+  bool pacedMVC{}, doubleRate{}, duplicateView{}, useAdla{}, topBottom{}, swapEyes{}, hdmi3D{};
+  uint64_t currentId{}, futureId{}, streamId{}, outputId{};
+  double targetFps{}, pairDuration{};
+  bool cut{};
+  int views{1}, quality{};
+  float phase{};
+};
+
 // should be entirely filled by all codecs
 struct VideoPicture
 {
 public:
+  AM9FrameInfo am9;
   VideoPicture() = default;
   ~VideoPicture();
   VideoPicture& CopyRef(const VideoPicture &pic);
@@ -191,6 +207,8 @@ public:
    * should return codecs name
    */
   virtual const char* GetName() = 0;
+  virtual bool IsAM9Memc() const { return false; }
+  virtual double GetAM9TargetFps() const { return 0.0; }
 
   /**
    * How many packets should player remember, so codec can recover should

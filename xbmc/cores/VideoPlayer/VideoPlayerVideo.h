@@ -157,4 +157,5 @@ protected:
   VideoPicture m_picture;
 
   EOutputState m_outputSate{OUTPUT_NORMAL};
+  bool m_am9DrainNext{false};
 };

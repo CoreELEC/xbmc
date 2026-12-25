@@ -27,6 +27,7 @@ extern "C" {
 }
 
 class CRenderSystemGLES;
+namespace AM9 { struct GPU; }
 
 class CTexture;
 namespace Shaders
@@ -78,6 +79,13 @@ public:
   void Update() override;
   CRenderInfo GetRenderInfo() override;
   bool ConfigChanged(const VideoPicture& picture) override;
+  void SetAM9Presentation(int index,float phase,uint64_t tick,bool held) override
+  {
+    m_am9ClockIndex=index;
+    m_am9ClockPhase=phase;
+    m_am9ClockTick=tick;
+    m_am9ClockHeld=held;
+  }
 
   // Feature support
   bool SupportsMultiPassRendering() override;
@@ -179,12 +187,19 @@ protected:
     unsigned pixpertex_y{0};
   };
 
+  std::unique_ptr<AM9::GPU> m_am9;
+  bool m_am9Fallback{};
+  int m_am9ClockIndex{-1};
+  float m_am9ClockPhase{};
+  uint64_t m_am9ClockTick{};
+  bool m_am9ClockHeld{};
   struct CPictureBuffer
   {
     CYuvPlane fields[MAX_FIELDS][YuvImage::MAX_PLANES];
     YuvImage image;
 
     CVideoBuffer *videoBuffer{nullptr};
+    AM9FrameInfo am9;
     bool loaded{false};
 
     AVColorPrimaries m_srcPrimaries;

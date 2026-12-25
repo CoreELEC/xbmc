@@ -7,6 +7,8 @@
  */
 
 #include "RenderManager.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/AM9Motion.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/AM9Cadence.h"
 
 /* to use the same as player */
 #include "../VideoPlayer/DVDClock.h"
@@ -36,6 +38,7 @@
 #include "windowing/WinSystem.h"
 
 #include <cmath>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -46,6 +49,18 @@ namespace
 {
 // the video start delay the player assumes for a renderer that cannot report its release lead
 constexpr double UNKNOWN_RELEASE_LEAD_MS = 100.0;
+
+bool SendAM9Stereo(const char* command)
+{
+  return AM9::packedSignal.Write(command,true,[&] {
+    std::ofstream config("/sys/class/amhdmitx/amhdmitx0/config");
+    config << command;
+    config.close();
+    const bool ok=!config.fail();
+    CLog::Log(ok?LOGINFO:LOGWARNING,"AM9 MEMC HDMI command={} success={}",command,ok);
+    return ok;
+  });
+}
 } // namespace
 
 class CRenderManager::CPresentThread : public CThread
@@ -92,6 +107,7 @@ CRenderManager::~CRenderManager()
 {
   std::unique_lock threadLock(m_presentThreadLock);
   StopPresentThread();
+  m_am9Hdmi.Update(AM9::Hdmi3D::Mode::Off,true,SendAM9Stereo);
   delete m_pRenderer;
 }
 
@@ -132,6 +148,13 @@ void CRenderManager::SetVideoSettings(const CVideoSettings& settings)
 bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned int orientation, int buffers)
 {
 
+  // AM9 returns VPU frames as DONE. No amvideo presentation will open
+  // the usual switch gate. The first GLES pair is our readiness signal.
+  if (picture.am9.future)
+    m_am9Gles = true;
+  else if (!picture.am9.quality)
+    m_am9Gles = false;
+  m_am9Clocked = picture.am9.pacedMVC;
   if (m_amdv_wait_delay == -1)
     m_amdv_wait_delay = aml_amdv_wait(picture.hdrType);
 
@@ -142,14 +165,18 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
     if (!m_bRenderGUI)
       return true;
 
+    using Mode=AM9::Hdmi3D::Mode;
+    m_am9Output=picture.am9.hdmi3D && picture.am9.views==2
+        ? (picture.am9.topBottom ? Mode::TAB : Mode::SBS) : Mode::Off;
     if (m_pRenderer != nullptr && m_picture.IsSameParams(picture) && m_orientation == orientation &&
         m_NumberBuffers == buffers && !m_pRenderer->ConfigChanged(picture))
     {
-      if (m_fps != fps)
+      if (m_fps != fps || m_picture.am9.doubleRate!=picture.am9.doubleRate)
       {
         CLog::Log(LOGDEBUG, "CRenderManager::Configure - framerate changed from {:4.2f} to {:4.2f}",
                   m_fps, fps);
         m_fps = fps;
+        m_picture.am9.doubleRate=picture.am9.doubleRate;
         m_pRenderer->SetFps(fps);
         m_bTriggerUpdateResolution = true;
         // Clear stale vsync/late-frame state from the old framerate; CheckEnableClockSync() will recalibrate on the next FrameMove on the main thread.
@@ -190,6 +217,7 @@ bool CRenderManager::Configure(const VideoPicture& picture, float fps, unsigned 
   {
     std::unique_lock lock(m_statelock);
     m_picture.SetParams(picture);
+    m_picture.am9.future.reset();
     m_fps = fps;
     m_orientation = orientation;
     m_NumberBuffers  = buffers;
@@ -270,6 +298,9 @@ bool CRenderManager::Configure()
     m_queued.clear();
     m_discard.clear();
     m_free.clear();
+    m_mvcClock.Reset();
+    m_mvcPresents=m_mvcDrops=m_mvcSolo=0;
+    m_mvcAge=m_mvcMaxAge=m_mvcAhead=0;
     m_startSource = -1;
     m_startShowsAlone = false;
     m_presentsource = -1;
@@ -381,6 +412,8 @@ void CRenderManager::FrameMove()
       FrameWait(50ms);
     }
 
+    if (!lock.owns_lock())
+      lock.lock();
     const CGraphicContext& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
     const RESOLUTION resolution = gfx.GetVideoResolution();
     const RESOLUTION_INFO& mode =
@@ -389,6 +422,16 @@ void CRenderManager::FrameMove()
         mode.iScreenHeight != m_latencyHeight)
       UpdateLatencyTweak();
 
+    // A modeset clears the vendor InfoFrame even when the layout is unchanged.
+    auto output=m_am9Output;
+    if (output!=AM9::Hdmi3D::Mode::Off)
+    {
+      const auto mode=CServiceBroker::GetWinSystem()->GetGfxContext().GetStereoMode();
+      if (mode==RenderStereoMode::SPLIT_HORIZONTAL) output=AM9::Hdmi3D::Mode::TAB;
+      if (mode==RenderStereoMode::SPLIT_VERTICAL) output=AM9::Hdmi3D::Mode::SBS;
+      if (mode==RenderStereoMode::MONO) output=AM9::Hdmi3D::Mode::Off;
+    }
+    m_am9Hdmi.Update(output,m_am9Resignal.exchange(false),SendAM9Stereo);
     if (!m_presenting)
       CheckEnableClockSync();
   }
@@ -401,7 +444,8 @@ void CRenderManager::FrameMove()
     }
     else
     {
-      PrepareNextStep();
+      if (!PrepareMVCFrame())
+        PrepareNextStep();
 
       // release all previous
       for (std::deque<int>::iterator it = m_discard.begin(); it != m_discard.end(); )
@@ -654,6 +698,11 @@ void CRenderManager::UnInit()
   m_clockSync.Reset();
   m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
   m_picture.Reset();
+  m_am9Output=AM9::Hdmi3D::Mode::Off;
+  m_am9Hdmi.Update(m_am9Output,true,SendAM9Stereo);
+  m_am9Gles = false;
+  m_am9Clocked = false;
+  m_mvcClock.Reset();
   m_bRenderGUI = false;
   CServiceBroker::GetWinSystem()->GetGfxContext().SetHDRType(m_picture.hdrType);
 
@@ -688,6 +737,9 @@ bool CRenderManager::Flush(bool wait, bool saveBuffers)
         m_queued.clear();
         m_discard.clear();
         m_free.clear();
+        m_mvcClock.Reset();
+        m_mvcPresents=m_mvcDrops=m_mvcSolo=0;
+        m_mvcAge=m_mvcMaxAge=m_mvcAhead=0;
         m_startSource = -1;
         m_startShowsAlone = false;
         m_presentsource = -1;
@@ -852,8 +904,8 @@ RESOLUTION CRenderManager::GetResolution()
     return res;
 
   if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_VIDEOPLAYER_ADJUSTREFRESHRATE) != ADJUST_REFRESHRATE_OFF)
-    res = CResolutionUtils::ChooseBestResolution(m_fps, m_picture.iWidth, m_picture.iHeight,
-                                                 !m_picture.stereoMode.empty());
+    res = AM9::SelectCadenceResolution(m_fps, m_picture.iWidth, m_picture.iHeight,
+                                       !m_picture.stereoMode.empty(), m_am9Gles && m_picture.am9.doubleRate);
 
   return res;
 }
@@ -1075,6 +1127,7 @@ void CRenderManager::UpdateDisplayFps()
   if (res == m_displayFpsResolution && !m_displayFpsStale)
     return;
 
+  m_am9Resignal = true;
   m_displayFpsResolution = res;
   m_displayFps = static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS());
   m_displayFpsStale = false;
@@ -1123,10 +1176,18 @@ void CRenderManager::UpdateResolution()
             m_switching = true;
           }
           CServiceBroker::GetWinSystem()->GetGfxContext().SetHDRType(m_picture.hdrType);
-          RESOLUTION res = CResolutionUtils::ChooseBestResolution(
-              m_fps, m_picture.iWidth, m_picture.iHeight, !m_picture.stereoMode.empty());
+          RESOLUTION res = AM9::SelectCadenceResolution(
+              m_fps, m_picture.iWidth, m_picture.iHeight, !m_picture.stereoMode.empty(),
+              m_am9Gles && m_picture.am9.doubleRate);
           CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(res, false);
           UpdateDisplayFps();
+          if(m_am9Gles && m_picture.am9.doubleRate)
+          {
+            const double actual=m_displayFps;
+            CLog::Log(AM9::CadenceMatch(actual,m_fps)?LOGINFO:LOGWARNING,
+                      "AM9 MEMC cadence HDMI target={:.3f} actual={:.3f} mode={}",
+                      m_fps,actual,CServiceBroker::GetWinSystem()->GetGfxContext().GetResInfo(res).strMode);
+          }
           UpdateLatencyTweak();
           if (m_pRenderer)
             m_pRenderer->Update();
@@ -1144,7 +1205,7 @@ void CRenderManager::UpdateResolution()
 
 bool CRenderManager::IsSwitchGateOpen() const
 {
-  return !CServiceBroker::GetDataCacheCore().IsVideoHwDecoder() || aml_video_started() ||
+  return m_am9Gles || !CServiceBroker::GetDataCacheCore().IsVideoHwDecoder() || aml_video_started() ||
          std::chrono::system_clock::now() - m_videostarted > std::chrono::seconds(m_render_timeout);
 }
 
@@ -1257,6 +1318,9 @@ bool CRenderManager::AddVideoPicture(const VideoPicture& picture, volatile std::
   m.presentfield = displayField;
   m.presentmethod = presentmethod;
   m.pts = picture.pts;
+  m.mvcFps = picture.am9.pacedMVC ? picture.am9.targetFps : 0.0;
+  m.mvcDuration = picture.am9.pacedMVC ? picture.am9.pairDuration : 0.0;
+  m.mvcStream = picture.am9.streamId;
   m_queued.push_back(m_free.front());
   m_free.pop_front();
   m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
@@ -1375,6 +1439,119 @@ int CRenderManager::WaitForBuffer(volatile std::atomic_bool& bStop,
   return level;
 }
 
+bool CRenderManager::PrepareMVCFrame()
+{
+  // FrameMove holds the presentation lock. One source pair stays in the
+  // renderer across two or three HDMI refreshes; never enqueue phases.
+  const int head=!m_queued.empty()?m_queued.front():m_presentsource;
+  if (head<0 || m_Queue[head].mvcFps<=0.0)
+    return false;
+  if (m_dvdClock.GetClockSpeed()<0.0)
+  {
+    m_pRenderer->SetAM9Presentation(-1,0.f,0,false);
+    m_mvcClock.Reset();
+    return false;
+  }
+  if (!m_showVideo && !m_forceNext)
+    return true;
+
+  if (!m_queued.empty())
+    m_presentTimer.Set(1000ms);
+
+  const bool commit=m_videoDelayCommit.exchange(false);
+  const int videoDelay=m_videoDelay;
+  if (videoDelay!=m_appliedVideoDelay)
+  {
+    m_dvdClock.GetVsyncPhase().ShiftVsyncPhase(DVD_MSEC_TO_TIME(videoDelay-m_appliedVideoDelay));
+    m_appliedVideoDelay=videoDelay;
+  }
+  if (commit)m_dvdClock.GetVsyncPhase().CommitVsyncShift();
+
+  const int active=m_presentsource;
+  const auto& first=m_Queue[head];
+  const bool paused=m_dvdClock.IsPaused();
+  int epoch=0;
+  double adjust=0.0;
+  const double display=m_displayFps;
+  const double clock=display>0.0?GetVsyncEdgeClock(epoch,adjust):m_dvdClock.GetClock();
+  m_displayLatency=CalcDisplayLatency(head);
+  const double latency=m_displayLatency;
+  const double anchor=active>=0 && m_Queue[active].mvcStream==first.mvcStream
+                           ? m_Queue[active].pts:first.pts;
+  const uint64_t previousTick=m_mvcClock.tick;
+  const double sample=m_mvcClock.Sample(clock+latency,anchor,
+                                         display>0.0?display:first.mvcFps,
+                                         first.mvcStream,paused,m_forceNext);
+  AM9::mvcPresented.Publish(first.mvcStream,sample);
+
+  int chosen=-1;
+  if (!m_queued.empty() && (m_forceNext || !paused || active<0))
+  {
+    // Drop only whole, obsolete source pairs. A timestamp within a pair
+    // determines the synthesis phase, regardless of when it was queued.
+    for (int index:m_queued)
+    {
+      if (m_Queue[index].mvcFps<=0.0 ||
+          m_Queue[index].mvcStream!=first.mvcStream)
+        break;
+      if (!m_forceNext && !AM9::MVCPairDue(m_Queue[index].pts,sample))
+        break;
+      chosen=index;
+      if (m_forceNext)break;
+    }
+  }
+
+  if (chosen>=0)
+  {
+    while(m_queued.front()!=chosen)
+    {
+      m_discard.push_back(m_queued.front());
+      m_queued.pop_front();
+      ++m_QueueSkip;
+      ++m_mvcDrops;
+    }
+    if(m_presentsourcePast>=0)
+    {
+      m_discard.push_back(m_presentsourcePast);
+      m_presentsourcePast=-1;
+    }
+    if(active>=0)m_discard.push_back(active);
+    m_presentsource=chosen;
+    m_queued.pop_front();
+    m_presentstep=PRESENT_FRAME;
+    m_presentevent.notifyAll();
+  }
+  else if (m_presentstep!=PRESENT_FRAME)
+    m_presentstep=m_queued.empty()?PRESENT_IDLE:PRESENT_READY;
+
+  if(m_presentsource<0)return true;
+  const auto& pair=m_Queue[m_presentsource];
+  const double lag=std::max(0.0,sample-pair.pts-pair.mvcDuration);
+  const bool held=lag>1000.0;
+  const float phase=AM9::MVCPhase(sample,pair.pts,pair.mvcDuration);
+  m_pRenderer->SetAM9Presentation(m_presentsource,phase,m_mvcClock.tick,held);
+  m_presentpts=std::clamp(sample,pair.pts,pair.pts+std::max(0.0,pair.mvcDuration))-latency;
+  m_lateframes=0;
+  if(m_displayReset){m_displayReset=false;m_QueueSkip=0;}
+
+  if(m_mvcClock.tick!=previousTick && !paused)
+  {
+    const auto& newest=m_queued.empty()?pair:m_Queue[m_queued.back()];
+    m_mvcAhead+=(newest.pts+newest.mvcDuration-sample)/1000.0;
+    m_mvcAge+=lag/1000.0;
+    m_mvcMaxAge=std::max(m_mvcMaxAge,lag/1000.0);
+    if(held)++m_mvcSolo;
+    if(++m_mvcPresents==300)
+    {
+      CLog::Log(LOGINFO,"AM9 MEMC MVC clock lagMs={:.1f} maxMs={:.1f} held={} pairDrops={} queued={} aheadMs={:.1f}",
+                m_mvcAge/300.0,m_mvcMaxAge,m_mvcSolo,m_mvcDrops,m_queued.size(),m_mvcAhead/300.0);
+      m_mvcAge=m_mvcMaxAge=m_mvcAhead=0;
+      m_mvcPresents=m_mvcDrops=m_mvcSolo=0;
+    }
+  }
+  return true;
+}
+
 void CRenderManager::PrepareNextRender()
 {
   if (m_queued.empty())
@@ -1423,8 +1600,9 @@ void CRenderManager::PrepareNextRender()
   if (!isPaused)
     renderPts += m_displayLatency;
 
+  const double clockSpeed = m_dvdClock.GetClockSpeed();
   const double nextFramePts =
-      m_dvdClock.GetClockSpeed() < 0 ? renderPts : m_Queue[m_queued.front()].pts;
+      clockSpeed < 0 ? renderPts : m_Queue[m_queued.front()].pts;
 
   if (m_clockSync.m_enabled && !m_presenting)
   {
@@ -1578,7 +1756,21 @@ std::optional<double> CRenderManager::GetReleaseLead()
 {
   std::unique_lock lock(m_statelock);
 
-  if (m_renderState != STATE_CONFIGURED || !m_pRenderer || m_pRenderer->GetPresentLatency() < 0)
+  if (m_renderState != STATE_CONFIGURED || !m_pRenderer)
+    return UNKNOWN_RELEASE_LEAD_MS;
+
+  if (m_am9Clocked)
+  {
+    const bool pending=IsRefreshSwitchPending() && IsSwitchGateOpen();
+    std::unique_lock lock2(m_presentlock);
+    if (pending || m_switching || m_displayFpsStale)
+      return {};
+    // Allow the decoder, NPU and GLSL initialization to prime before the
+    // media clock reaches the first source PTS. This is a startup lead,
+    // not a video-only offset; audio still uses the original timestamps.
+    return std::max(UNKNOWN_RELEASE_LEAD_MS,CalcReleaseLead(m_startSource))+120.0;
+  }
+  if (m_pRenderer->GetPresentLatency() < 0)
     return UNKNOWN_RELEASE_LEAD_MS;
 
   // no lead until the display mode of a pending refresh switch is applied. A start picture the
@@ -1600,6 +1792,9 @@ void CRenderManager::DiscardBuffer()
 
   m_startSource = -1;
   m_startShowsAlone = false;
+  m_mvcClock.Reset();
+  m_mvcPresents=m_mvcDrops=m_mvcSolo=0;
+  m_mvcAge=m_mvcMaxAge=m_mvcAhead=0;
   while(!m_queued.empty())
   {
     m_discard.push_back(m_queued.front());
@@ -1630,6 +1825,17 @@ void CRenderManager::CheckEnableClockSync()
   double diff = 1.0;
   int framesPerVsync = 1;
   const double displayFps = m_displayFps;
+
+  // Source pairs are 24 Hz, not a 60 Hz PTS lattice. The clocked path
+  // samples the display edge itself and must not feed that mismatch back
+  // into Kodi's ordinary per-picture vsync phase tracker.
+  if (m_am9Clocked && displayFps>0.0)
+  {
+    UpdateDisplayPeriod(displayFps);
+    m_dvdClock.SetVsyncAdjust(0);
+    m_playerPort->UpdateClockSync(false);
+    return;
+  }
 
   if (m_fps != 0)
   {

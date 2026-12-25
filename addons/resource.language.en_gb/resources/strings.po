@@ -25559,7 +25559,99 @@ msgctxt "#39219"
 msgid "Use the system Dolby Vision extensions to correctly display Dolby Vision profile 5, 7 (excludes FEL reconstruction), 8 and 10 video."
 msgstr ""
 
-#empty strings from id 39220 to 39899
+#empty strings from id 39220 to 39850
+
+#. Setting: interpolation of 2D video
+#: system/settings/settings.xml
+msgctxt "#39851"
+msgid "MEMC 2D"
+msgstr ""
+
+#. Setting: interpolation of 3D video
+#: system/settings/settings.xml
+msgctxt "#39852"
+msgid "MEMC 3D"
+msgstr ""
+
+#. Option of settings #39851 and #39852
+#: system/settings/settings.xml
+msgctxt "#39853"
+msgid "Fast"
+msgstr ""
+
+#. Option of settings #39851 and #39852
+#: system/settings/settings.xml
+msgctxt "#39854"
+msgid "Balanced"
+msgstr ""
+
+#. Option of settings #39851 and #39852
+#: system/settings/settings.xml
+msgctxt "#39855"
+msgid "Detail"
+msgstr ""
+
+#. Description of settings with labels #39851 and #39852
+#: system/settings/settings.xml
+msgctxt "#39856"
+msgid "Select the interpolation quality for progressive SDR video. Kodi automatically chooses hardware acceleration and adapts to playback speed. Changes apply on the next playback."
+msgstr ""
+
+#. Option of settings #39851 and #39852
+#: system/settings/settings.xml
+msgctxt "#39857"
+msgid "Ultimate (RIFE)"
+msgstr ""
+
+#. Setting: output frame rate of the interpolation
+#: system/settings/settings.xml
+msgctxt "#39858"
+msgid "MEMC output frame rate"
+msgstr ""
+
+#. Option of setting #39858
+#: system/settings/settings.xml
+msgctxt "#39859"
+msgid "60 fps (59.94 for fractional sources)"
+msgstr ""
+
+#. Option of setting #39858
+#: system/settings/settings.xml
+msgctxt "#39860"
+msgid "Double source frame rate (2x)"
+msgstr ""
+
+#. Description of setting with label #39858
+#: system/settings/settings.xml
+msgctxt "#39861"
+msgid "Automatic and 2x double the source rate when HDMI allows it. For 23.976/24 fps films without a matching HDMI mode, repeat one frame in four at 59.94/60 Hz. Other unsupported rates use standard interpolation. Applies on next playback."
+msgstr ""
+
+#. MEMC notification. {0} is a refresh rate in Hz
+#: xbmc/cores/VideoPlayer/DVDCodecs/Video/AM9Codec.cpp
+msgctxt "#39862"
+msgid "The display does not offer a {0:.3f} Hz mode: 60 Hz is used"
+msgstr ""
+
+#. MEMC notification. {0} is a refresh rate in Hz
+#: xbmc/cores/VideoPlayer/DVDCodecs/Video/AM9Codec.cpp
+msgctxt "#39863"
+msgid "Enable the {0:.3f} Hz mode in the whitelist: 60 Hz is used"
+msgstr ""
+
+#. MEMC notification. {0} is a refresh rate in Hz
+#: xbmc/cores/VideoPlayer/DVDCodecs/Video/AM9Codec.cpp
+msgctxt "#39864"
+msgid "Enable refresh rate adjustment to use {0:.3f} Hz"
+msgstr ""
+
+#. Option of setting #39858
+#: system/settings/settings.xml
+msgctxt "#39865"
+msgid "Automatic (2x for 3D, 60 fps for 2D)"
+msgstr ""
+
+#empty strings from id 39866 to 39899
 
 #. List formatting: pattern used to join a list of exactly two items, e.g. "A and B"
 #. STR_LIST_AND_TWO

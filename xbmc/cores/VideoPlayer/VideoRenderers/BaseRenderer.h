@@ -15,6 +15,7 @@
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "utils/Geometry.h"
 
+#include <cstdint>
 #include <utility>
 #include <vector>
 
@@ -120,6 +121,9 @@ public:
   virtual void RenderUpdate(
       int index, int index2, bool clear, unsigned int flags, unsigned int alpha) = 0;
   virtual bool ConfigChanged(const VideoPicture &picture) = 0;
+  // The software framebuffer may synthesize a source pair at a latched
+  // media-clock instant. Both stereo views must see the same instant.
+  virtual void SetAM9Presentation(int index, float phase, uint64_t tick, bool held) {}
 
   // Feature support
   virtual bool SupportsMultiPassRendering() = 0;

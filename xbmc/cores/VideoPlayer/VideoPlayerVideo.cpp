@@ -9,6 +9,7 @@
 #include "VideoPlayerVideo.h"
 
 #include "DVDCodecs/DVDCodecUtils.h"
+#include "DVDCodecs/Video/AM9Codec.h"
 #include "DVDCodecs/DVDFactoryCodec.h"
 #include "DVDCodecs/Overlay/DVDOverlay.h"
 #include "DVDCodecs/Video/DVDVideoCodecFFmpeg.h"
@@ -236,6 +237,13 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
 
   m_pVideoCodec = std::move(codec);
   m_hints = hint;
+  if (m_pVideoCodec && m_pVideoCodec->IsAM9Memc())
+  {
+    m_fFrameRate = m_pVideoCodec->GetAM9TargetFps();
+    m_processInfo.SetVideoFps(static_cast<float>(m_fFrameRate));
+    m_hints.stereo_mode.clear();
+    m_fForcedAspectRatio = 0.0f;
+  }
   m_stalled = m_messageQueue.GetPacketCount(CDVDMsg::DEMUXER_PACKET) == 0;
   m_rewindStalled = false;
   m_packets.clear();
@@ -359,7 +367,10 @@ void CVideoPlayerVideo::Process()
     if (onlyPrioMsgs)
     {
       iPriority = 1;
-      timeout = 1ms;
+      // Poll control messages without sleeping between completed MVC outputs.
+      // An empty decoder, a pause or render backpressure retains the normal wait.
+      timeout = m_am9DrainNext && !m_paused && m_outputSate != OUTPUT_AGAIN ? 0ms : 1ms;
+      m_am9DrainNext = false;
     }
 
     std::shared_ptr<CDVDMsg> pMsg;
@@ -699,6 +710,7 @@ void CVideoPlayerVideo::UpdatePlayerInfo()
 bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
 {
   CDVDVideoCodec::VCReturn decoderState = m_pVideoCodec->GetPicture(&m_picture);
+  m_am9DrainNext = decoderState == CDVDVideoCodec::VC_PICTURE && m_picture.am9.pacedMVC;
 
   if (decoderState == CDVDVideoCodec::VC_BUFFER)
   {
@@ -726,11 +738,18 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
 
   if (decoderState == CDVDVideoCodec::VC_REOPEN)
   {
-    while (!m_packets.empty())
+    if (m_pVideoCodec->IsAM9Memc())
     {
-      auto msg = std::static_pointer_cast<CDVDMsgDemuxerPacket>(m_packets.front().message);
-      m_packets.pop_front();
-      SendMessage(msg, 10);
+      // Priority packets bypass both WAIT_SYNC and the drain between MEMC outputs.
+      // PutBack prepends, so restore the saved decode order from newest to oldest.
+      CLog::Log(LOGINFO, "AM9 MEMC paced replay packets={}", m_packets.size());
+      for (auto it = m_packets.rbegin(); it != m_packets.rend(); ++it)
+        SendMessageBack(it->message);
+    }
+    else
+    {
+      for (const auto& packet : m_packets)
+        SendMessage(packet.message, 10);
     }
 
     m_pVideoCodec->Reopen();
@@ -788,7 +807,8 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
     else
       m_retryProgressive = 0;
 
-    m_picture.iDuration = frametime;
+    if (!m_picture.am9.pacedMVC)
+      m_picture.iDuration = frametime;
 
     // validate picture timing,
     // if both dts/pts invalid, use pts calculated from picture.iDuration
@@ -813,7 +833,7 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
     }
 
     // set stereo mode if not set by decoder
-    if (m_picture.stereoMode.empty())
+    if (m_picture.stereoMode.empty() && !m_pVideoCodec->IsAM9Memc())
     {
       std::string stereoMode;
       switch (static_cast<RenderStereoMode>(m_processInfo.GetVideoSettings().m_StereoMode))
@@ -1010,16 +1030,21 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
 {
   m_bAbortOutput = false;
 
-  if (m_processInfo.GetVideoStereoMode() != pPicture->stereoMode)
+  // Report the output layout to the GUI without requesting a frame-packed timing.
+  const bool packedGui=pPicture->am9.views==2;
+  const std::string guiMode=packedGui ? (pPicture->am9.topBottom?"top_bottom":"left_right")
+                                      : pPicture->stereoMode;
+  if (m_processInfo.GetVideoStereoMode() != guiMode)
   {
-    m_processInfo.SetVideoStereoMode(pPicture->stereoMode);
+    if (packedGui) CLog::Log(LOGINFO,"AM9 MEMC Kodi stereo request={}",guiMode);
+    m_processInfo.SetVideoStereoMode(guiMode);
     // signal about changes in video parameters
     m_messageParent.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_AVCHANGE));
   }
 
-  double config_framerate = m_bFpsInvalid ?
-    static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS()) :
-    m_fFrameRate;
+  double config_framerate = (pPicture->am9.pacedMVC || pPicture->am9.doubleRate) ? pPicture->am9.targetFps :
+    (m_bFpsInvalid ? static_cast<double>(CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS()) :
+                    m_fFrameRate);
   if (m_processInfo.GetVideoInterlaced())
   {
     if (MathUtils::FloatEquals(config_framerate, 25.0, 0.02))
@@ -1042,9 +1067,14 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
   }
 
   //try to calculate the framerate
-  m_ptsTracker.Add(pPicture->pts);
-  if (!m_stalled)
-    CalcFrameRate();
+  // Clocked MVC timestamps describe source pairs, not the requested
+  // output. Do not let the source rate replace the requested HDMI rate.
+  if (!pPicture->am9.pacedMVC)
+  {
+    m_ptsTracker.Add(pPicture->pts);
+    if (!m_stalled)
+      CalcFrameRate();
+  }
 
   // signal to clock what our framerate is, it may want to adjust it's
   // speed to better match with our video renderer's output speed

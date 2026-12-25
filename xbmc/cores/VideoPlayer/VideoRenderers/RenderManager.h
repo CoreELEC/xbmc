@@ -8,9 +8,11 @@
 
 #pragma once
 
+#include "AM9Hdmi.h"
 #include "DVDClock.h"
 #include "DebugRenderer.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/AM9Motion.h"
 #include "cores/VideoPlayer/VideoRenderers/BaseRenderer.h"
 #include "cores/VideoPlayer/VideoRenderers/OverlayRenderer.h"
 #include "cores/VideoSettings.h"
@@ -171,6 +173,7 @@ protected:
 
   void PrepareNextStep();
   void PrepareNextRender();
+  bool PrepareMVCFrame();
   bool IsPresenting();
   bool IsGuiLayer();
 
@@ -220,6 +223,11 @@ protected:
   mutable CCriticalSection m_statelock;
   CCriticalSection m_presentlock;
   CCriticalSection m_datalock;
+  std::atomic_bool m_am9Gles{false};
+  std::atomic_bool m_am9Clocked{false};
+  std::atomic_bool m_am9Resignal{false};
+  AM9::Hdmi3D m_am9Hdmi;
+  AM9::Hdmi3D::Mode m_am9Output{AM9::Hdmi3D::Mode::Off};
   std::atomic_bool m_bTriggerUpdateResolution{false};
   bool m_bRenderGUI = true;
   bool m_renderedDebugOverlay = false;
@@ -274,12 +282,17 @@ protected:
 
   int m_QueueSize = 2;
   int m_QueueSkip = 0;
+  AM9::MVCClock m_mvcClock;
+  unsigned m_mvcPresents{}, m_mvcDrops{}, m_mvcSolo{};
+  double m_mvcAge{}, m_mvcMaxAge{}, m_mvcAhead{};
 
   struct SPresent
   {
     double         pts;
     EFIELDSYNC     presentfield;
     EPRESENTMETHOD presentmethod;
+    double mvcFps{}, mvcDuration{};
+    uint64_t mvcStream{};
   } m_Queue[NUM_BUFFERS]{};
 
   std::deque<int> m_free;
