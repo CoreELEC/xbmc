@@ -268,6 +268,7 @@ unsigned int CActiveAEStream::AddData(const uint8_t* const *data, unsigned int o
   }
 
   m_streamIsFlushed = false;
+  m_streamDrained = false;
 
   while(copied < frames)
   {
@@ -359,6 +360,12 @@ unsigned int CActiveAEStream::AddData(const uint8_t* const *data, unsigned int o
         DecFreeBuffers();
         continue;
       }
+      else if (msg->signal == CActiveAEDataProtocol::STREAMDRAINED)
+      {
+        m_streamDrained = false;
+        msg->Release();
+        continue;
+      }
       else
       {
         CLog::Log(LOGERROR, "CActiveAEStream::AddData - unknown signal");
@@ -425,14 +432,16 @@ void CActiveAEStream::Resume()
 void CActiveAEStream::Drain(bool wait)
 {
   Message *msg;
-  CActiveAEStream *stream = this;
+  MsgStreamParameter msgDrain;
+  msgDrain.stream = this;
+  msgDrain.parameter.int_par = wait;
 
   m_streamDraining = true;
   m_streamDrained = false;
 
   Message *reply;
-  if (m_streamPort->SendOutMessageSync(CActiveAEDataProtocol::DRAINSTREAM, &reply, 2s, &stream,
-                                       sizeof(CActiveAEStream*)))
+  if (m_streamPort->SendOutMessageSync(CActiveAEDataProtocol::DRAINSTREAM, &reply, 2s, &msgDrain,
+                                       sizeof(MsgStreamParameter)))
   {
     bool success = reply->signal == CActiveAEDataProtocol::ACC ? true : false;
     reply->Release();
