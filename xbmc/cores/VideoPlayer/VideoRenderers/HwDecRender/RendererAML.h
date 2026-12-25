@@ -69,7 +69,6 @@ private:
     int duration;
   } m_buffers[m_numRenderBuffers];
 
-  uint64_t m_prevVPts;
   std::weak_ptr<CAMLCodec> m_prevCodec;
   uint64_t m_hdrGuiOwner{0};
   float m_sdrWhite{0.0f};
