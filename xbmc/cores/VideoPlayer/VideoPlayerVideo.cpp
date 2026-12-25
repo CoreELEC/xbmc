@@ -258,7 +258,7 @@ void CVideoPlayerVideo::CloseStream(bool bWaitForBuffers)
   // wait until buffers are empty
   if (bWaitForBuffers && m_speed > 0)
   {
-    SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN), 0);
+    SendMessage(std::make_shared<CDVDMsgBool>(CDVDMsg::VIDEO_DRAIN, true), 0);
     m_messageQueue.WaitUntilEmpty();
   }
 
@@ -348,12 +348,13 @@ void CVideoPlayerVideo::Process()
 
   // one pull per pass, so that messages are served while a decoder plays out what it holds;
   // `msg` goes back in front of the queue until the decoder has ended
-  const auto drainStep = [&](const std::shared_ptr<CDVDMsg>& msg)
+  const auto drainStep = [&](const std::shared_ptr<CDVDMsg>& msg, bool inputEnd)
   {
     if (!m_pVideoCodec)
       return false;
 
-    m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN);
+    m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN |
+                                   (inputEnd ? DVD_CODEC_CTRL_INPUT_END : 0));
     if (!ProcessDecoderOutput(frametime, pts))
       return false;
 
@@ -445,7 +446,7 @@ void CVideoPlayerVideo::Process()
       if (!m_stalled)
       {
         // squeeze pictures out
-        if (drainStep(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN)))
+        if (drainStep(std::make_shared<CDVDMsgBool>(CDVDMsg::VIDEO_DRAIN, false), false))
         {
           squeezed = true;
           continue;
@@ -559,7 +560,7 @@ void CVideoPlayerVideo::Process()
     {
       auto msg = std::static_pointer_cast<CDVDMsgVideoCodecChange>(pMsg);
 
-      if (drainStep(pMsg))
+      if (drainStep(pMsg, true))
         continue;
 
       OpenStream(msg->m_hints, std::move(msg->m_codec));
@@ -572,7 +573,9 @@ void CVideoPlayerVideo::Process()
     }
     else if (pMsg->IsType(CDVDMsg::VIDEO_DRAIN))
     {
-      if (!drainStep(pMsg))
+      // the input has not ended when more of it is queued by now
+      const bool inputEnd = std::static_pointer_cast<CDVDMsgBool>(pMsg)->m_value && !HasData();
+      if (!drainStep(pMsg, inputEnd))
       {
         // the player reads the pending drains when this wakes it
         pMsg.reset();

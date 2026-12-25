@@ -105,6 +105,7 @@ private:
 #define DVP_FLAG_INTERLACED         0x00000008  //< Set to indicate that this frame is interlaced
 #define DVP_FLAG_DROPPED            0x00000010  //< indicate that this picture has been dropped in decoder stage, will have no data
 
+#define DVD_CODEC_CTRL_INPUT_END    0x00800000  //< the input has ended, set only in a drain
 #define DVD_CODEC_CTRL_SKIPDEINT    0x01000000  //< request to skip a deinterlacing cycle, if possible
 #define DVD_CODEC_CTRL_NO_POSTPROC  0x02000000  //< see GetCodecStats
 #define DVD_CODEC_CTRL_HURRY        0x04000000  //< see GetCodecStats
@@ -243,6 +244,10 @@ public:
    * DVD_CODEC_CTRL_DRAIN :
    *                  instruct decoder to deliver last pictures without requesting
    *                  new packets
+   *
+   * DVD_CODEC_CTRL_INPUT_END :
+   *                  set with DVD_CODEC_CTRL_DRAIN when the input has ended and is not
+   *                  only late. A packet that follows starts the decoder anew
    *
    * DVD_CODEC_CTRL_DROP :
    *                  this packet is going to be dropped. decoder is free to use it

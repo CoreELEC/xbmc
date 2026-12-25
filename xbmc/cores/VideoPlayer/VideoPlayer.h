@@ -432,6 +432,7 @@ protected:
   void Prepare();
   bool ShouldDeferSync(bool ready, std::chrono::steady_clock::time_point now);
   bool ShouldWaitForSync(std::chrono::steady_clock::time_point now);
+  void DrainVideo(bool inputEnd);
   bool OpenStream(CCurrentStream& current, int64_t demuxerId, int iStream, int source, bool reset = true);
   bool OpenAudioStream(CDVDStreamInfo& hint, bool reset = true);
   bool OpenVideoStream(CDVDStreamInfo& hint, bool reset = true);
@@ -696,8 +697,9 @@ protected:
   // the demuxer has no more for now, the players play out what they hold
   bool m_inputEnded{false};
   bool m_audioInputEndSent{false};
-  // the video player has a drain for the video input so far
+  // the video player has a drain for the video input so far, and one that knows of its end
   bool m_videoDrainSent{false};
+  bool m_videoInputEndSent{false};
 
   CEdl m_Edl;
   bool m_SkipCommercials;

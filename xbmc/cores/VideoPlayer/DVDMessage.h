@@ -62,7 +62,7 @@ public:
 
     // video related messages
     VIDEO_SET_ASPECT,               // set aspectratio of video
-    VIDEO_DRAIN,                    // wait for decoder to output last frame
+    VIDEO_DRAIN,                    // wait for decoder to output last frame; true: input ended
 
     // subtitle related messages
     SUBTITLE_CLUTCHANGE,
