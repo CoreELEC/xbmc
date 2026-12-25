@@ -33,6 +33,7 @@
 #include <numeric>
 #include <sstream>
 #include <chrono>
+#include <utility>
 
 using namespace std::chrono_literals;
 
@@ -335,6 +336,25 @@ void CVideoPlayerVideo::Process()
   bool bRequestDrop = false;
   int iDropDirective;
   bool onlyPrioMsgs = false;
+  bool drainWait = false;
+  bool squeezed = false;
+
+  // one pull per pass, so that messages are served while a decoder plays out what it holds;
+  // `msg` goes back in front of the queue until the decoder has ended
+  const auto drainStep = [&](const std::shared_ptr<CDVDMsg>& msg)
+  {
+    if (!m_pVideoCodec)
+      return false;
+
+    m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN);
+    if (!ProcessDecoderOutput(frametime, pts))
+      return false;
+
+    SendMessageBack(msg);
+    drainWait = m_noPicture;
+    onlyPrioMsgs = m_outputSate == OUTPUT_AGAIN && m_picture.videoBuffer;
+    return true;
+  };
 
   m_vfmt.clear();
   int vfmtCheckCount = 0;
@@ -347,8 +367,10 @@ void CVideoPlayerVideo::Process()
 
   while (!m_bStop)
   {
+    const bool waitForDrain = std::exchange(drainWait, false);
     auto timeout = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::duration<double, std::micro>(m_stalled ? frametime : frametime * 10));
+        std::chrono::duration<double, std::micro>(m_stalled || squeezed ? frametime
+                                                                        : frametime * 10));
     int iPriority = 0;
 
     if (m_syncState == IDVDStreamPlayer::SYNC_WAITSYNC)
@@ -357,7 +379,7 @@ void CVideoPlayerVideo::Process()
     if (m_paused)
       iPriority = 1;
 
-    if (onlyPrioMsgs)
+    if (onlyPrioMsgs || waitForDrain)
     {
       iPriority = 1;
       timeout = 1ms;
@@ -378,6 +400,9 @@ void CVideoPlayerVideo::Process()
     }
     else if (ret == MSGQ_TIMEOUT)
     {
+      if (waitForDrain)
+        continue;
+
       if (m_outputSate == OUTPUT_AGAIN &&
           m_picture.videoBuffer)
       {
@@ -413,11 +438,10 @@ void CVideoPlayerVideo::Process()
       if (!m_stalled)
       {
         // squeeze pictures out
-        while (!m_bStop && m_pVideoCodec)
+        if (drainStep(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN)))
         {
-          m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN);
-          if (!ProcessDecoderOutput(frametime, pts))
-            break;
+          squeezed = true;
+          continue;
         }
 
         CLog::Log(LOGDEBUG, "CVideoPlayerVideo - Stillframe detected, switching to forced {:f} fps",
@@ -528,14 +552,8 @@ void CVideoPlayerVideo::Process()
     {
       auto msg = std::static_pointer_cast<CDVDMsgVideoCodecChange>(pMsg);
 
-      while (!m_bStop && m_pVideoCodec)
-      {
-        m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN);
-        bool cont = ProcessDecoderOutput(frametime, pts);
-
-        if (!cont)
-          break;
-      }
+      if (drainStep(pMsg))
+        continue;
 
       OpenStream(msg->m_hints, std::move(msg->m_codec));
       msg->m_codec = NULL;
@@ -547,12 +565,7 @@ void CVideoPlayerVideo::Process()
     }
     else if (pMsg->IsType(CDVDMsg::VIDEO_DRAIN))
     {
-      while (!m_bStop && m_pVideoCodec)
-      {
-        m_pVideoCodec->SetCodecControl(DVD_CODEC_CTRL_DRAIN);
-        if (!ProcessDecoderOutput(frametime, pts))
-          break;
-      }
+      drainStep(pMsg);
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_PAUSE))
     {
@@ -597,6 +610,7 @@ void CVideoPlayerVideo::Process()
         CLog::Log(LOGDEBUG, "CVideoPlayerVideo - Stillframe left, switching to normal playback");
         m_stalled = false;
       }
+      squeezed = false;
 
       bRequestDrop = false;
       iDropDirective = CalcDropRequirement(pts);
@@ -699,7 +713,12 @@ void CVideoPlayerVideo::UpdatePlayerInfo()
 
 bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
 {
+  // a decoder can wait for the buffer of a dropped picture, which is never rendered
+  if (m_outputSate == OUTPUT_DROPPED)
+    m_picture.iFlags |= DVP_FLAG_DROPPED;
+
   CDVDVideoCodec::VCReturn decoderState = m_pVideoCodec->GetPicture(&m_picture);
+  m_noPicture = decoderState == CDVDVideoCodec::VC_NONE;
 
   if (decoderState == CDVDVideoCodec::VC_BUFFER)
   {
