@@ -1650,6 +1650,7 @@ void CVideoPlayer::Prepare()
   m_seekStart = false;
   m_inputEnded = false;
   m_audioInputEndSent = false;
+  m_videoDrainSent = false;
   m_offset_pts = 0;
   m_CurrentAudio.lastdts = DVD_NOPTS_VALUE;
   m_CurrentVideo.lastdts = DVD_NOPTS_VALUE;
@@ -2110,9 +2111,10 @@ void CVideoPlayer::Process()
         continue;
       }
 
-      if (m_CurrentVideo.inited)
+      if (!m_videoDrainSent && m_CurrentVideo.id >= 0 && m_CurrentVideo.packets > 0)
       {
         m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN));
+        m_videoDrainSent = true;
       }
       m_inputEnded = true;
 
@@ -2133,9 +2135,11 @@ void CVideoPlayer::Process()
         m_audioInputEndSent = true;
       }
 
-      // while players are still playing, keep going to allow seekbacks
+      // while players are still playing, keep going to allow seekbacks; only the decoder knows
+      // when it has handed out its last picture
       if (m_VideoPlayerAudio->HasData() ||
-          m_VideoPlayerVideo->HasData())
+          m_VideoPlayerVideo->HasData() ||
+          m_VideoPlayerVideo->IsDraining())
       {
         m_messenger.WaitForMessage(100ms);
         continue;
@@ -2366,6 +2370,7 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
     pPacket->iSize, pPacket->dts/1000000, pPacket->pts/1000000, pPacket->duration/1000.0,
     m_clock.GetClock()/1000000.0,m_processInfo->GetLevelVQ());
   m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
+  m_videoDrainSent = false;
 
   if (!drop)
     m_CurrentVideo.packets++;
@@ -5420,6 +5425,7 @@ void CVideoPlayer::FlushBuffers(const double pts,
   m_seekStart = false;
   m_inputEnded = false;
   m_audioInputEndSent = false;
+  m_videoDrainSent = false;
   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
 
   double startpts;

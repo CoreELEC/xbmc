@@ -801,6 +801,8 @@ protected:
   // the demuxer has no more for now, the players play out what they hold
   bool m_inputEnded{false};
   bool m_audioInputEndSent{false};
+  // the video player has a drain for the video input so far
+  bool m_videoDrainSent{false};
 
   CEdl m_Edl;
   bool m_SkipCommercials;
