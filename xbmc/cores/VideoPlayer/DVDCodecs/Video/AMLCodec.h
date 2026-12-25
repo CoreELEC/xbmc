@@ -88,6 +88,9 @@ public:
   void          SetVideoRect(const CRect &SrcRect, const CRect &DestRect);
   void          SetVideoRate(int videoRate);
   uint64_t      GetOMXPts() const { return m_cur_pts; }
+  void RequestAM9Capture() { m_am9Capture = true; }
+  int ExportAM9Capture(uint32_t index,uint32_t& width,uint32_t& height,uint32_t views);
+  int ReadAM9Capture(uint32_t index, uint32_t width, uint32_t height, uint32_t views, uint8_t* pixels);
   uint32_t      GetBufferIndex() const { return m_bufferIndex; };
   bool          IsProgressive() const { return m_progressive; }
   float         GetBufferLevel(int new_chunk, int &data_len, int &free_len, int &size);
@@ -193,6 +196,8 @@ private:
 
   unsigned int m_state;
 
+  bool m_am9Capture{};
+  int m_am9Error{};
   PosixFilePtr     m_amlVideoFile;
   std::mutex       m_amlVideoFileMutex;
   std::deque<DequeuedFrame> m_dequeuedFrames;

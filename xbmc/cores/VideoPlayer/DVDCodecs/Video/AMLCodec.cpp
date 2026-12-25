@@ -2556,6 +2556,13 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, StreamHdrType
   m_dll->codec_init_para(&am_private->gcodec, &am_private->vcodec);
 
   std::string config_data = GetHDRStaticMetadata(dv_enable);
+  if (m_am9Capture && !m_hevcMvPairDoubleWrite &&
+      (am_private->video_format == VFORMAT_HEVC || am_private->video_format == VFORMAT_H264))
+  {
+    if (!config_data.empty()) config_data += ";";
+    config_data += am_private->video_format == VFORMAT_HEVC ?
+                   "hevc_double_write_mode:16" : "mh264_double_write_mode:16";
+  }
   if (m_hevcMvPairDoubleWrite)
   {
     config_data += StringUtils::Format("{}hevc_mv_pair:{};hevc_double_write_mode:{}", config_data.empty() ? "" : ";", m_hevcMvPairPocOffset, m_hevcMvPairDoubleWrite);
@@ -2582,12 +2589,18 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, StreamHdrType
   if (am_private->vcodec.dec_mode == STREAM_TYPE_SINGLE)
   {
     m_defaultVfmMap = GetVfmMap("default");
-    SetVfmMap("default", "decoder amlvideo deinterlace amvideo");
+    const bool mvcCapture=m_am9Capture && am_private->video_format==VFORMAT_H264MVC;
+    SetVfmMap("default",mvcCapture ? "decoder.h264mvc amlvideo amvideo" :
+                                    "decoder amlvideo deinterlace amvideo");
+    if (mvcCapture)
+      CLog::Log(LOGINFO,"AM9 VPU MVC route={}",GetVfmMap("default"));
   }
 
   int ret = m_dll->codec_init(&am_private->vcodec);
   if (ret != CODEC_ERROR_NONE)
   {
+    if (m_am9Capture && am_private->video_format==VFORMAT_H264MVC && !m_defaultVfmMap.empty())
+      SetVfmMap("default",m_defaultVfmMap);
     CLog::Log(LOGDEBUG, "CAMLCodec::OpenDecoder codec init failed, ret=0x{:x}", -ret);
     return false;
   }
@@ -2624,6 +2637,41 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, StreamHdrType
   return true;
 }
 
+// Same fixed-size ABI as common_drivers/video_dev/am9_capture.h.
+int CAMLCodec::ExportAM9Capture(uint32_t index,uint32_t& width,uint32_t& height,uint32_t views)
+{
+  struct Request
+  {
+    uint32_t index,width,height,views;
+    uint64_t reserved;
+  } r{index,width,height,views,0};
+  static_assert(sizeof(Request)==24);
+  std::lock_guard<std::mutex> lock(m_amlVideoFileMutex);
+  if(!m_am9Capture || !m_amlVideoFile || m_am9Error)return -ENODEV;
+  int fd=m_amlVideoFile->IOControl(_IOWR('A',0xe4,Request),&r);
+  if(fd<0)return -errno;
+  width=r.width;
+  height=r.height;
+  return fd;
+}
+
+int CAMLCodec::ReadAM9Capture(uint32_t index, uint32_t width, uint32_t height,
+                               uint32_t views, uint8_t* pixels)
+{
+  struct Request
+  {
+    uint32_t index, width, height, views;
+    uint64_t pixels;
+  } r{index, width, height, views, reinterpret_cast<uintptr_t>(pixels)};
+  static_assert(sizeof(Request) == 24);
+  std::lock_guard<std::mutex> lock(m_amlVideoFileMutex);
+  if (!m_am9Capture || !m_amlVideoFile)
+    return -ENODEV;
+  if (m_am9Error)
+    return m_am9Error;
+  return m_amlVideoFile->IOControl(_IOW('A', 0xe2, Request), &r) < 0 ? -errno : 0;
+}
+
 bool CAMLCodec::OpenAmlVideo(const CDVDStreamInfo &hints)
 {
   PosixFilePtr amlVideoFile = std::make_shared<PosixFile>();
@@ -2635,6 +2683,16 @@ bool CAMLCodec::OpenAmlVideo(const CDVDStreamInfo &hints)
 
   {
     std::lock_guard<std::mutex> lock(m_amlVideoFileMutex);
+    m_am9Error = 0;
+    if (m_am9Capture && amlVideoFile->IOControl(
+            (hints.stereo_mode=="block_rl") != m_processInfo.GetVideoSettings().m_StereoInvert ?
+              _IO('A', 0xe3) : _IO('A', 0xe1), nullptr) < 0)
+    {
+      m_am9Error = -errno;
+      CLog::Log(LOGWARNING,"AM9 VPU /dev/video10 GE2D enable failed ({})",m_am9Error);
+    }
+    else if (m_am9Capture)
+      CLog::Log(LOGINFO,"AM9 VPU /dev/video10 GE2D enabled");
     m_amlVideoFile = amlVideoFile;
   }
 
@@ -3022,7 +3080,7 @@ bool CAMLCodec::AddData(uint8_t *pData, size_t iSize, double dts, double pts)
     Reset();
     return false;
   }
-  if (iSize > 50000)
+  if (iSize > 50000 && !(m_am9Capture && am_private->video_format==VFORMAT_H264MVC))
     usleep(2000); // wait 2ms to process larger packets
 
   if (iSize > 0)
@@ -3388,7 +3446,11 @@ CDVDVideoCodec::VCReturn CAMLCodec::GetPicture(VideoPicture *pVideoPicture)
   if (m_drain)
     queued_frames = m_amlVideoFile->IOControl(AMLVIDEO_IOC_GET_VFQ, &queued_frames) == 0 ? queued_frames : 0;
 
-  if (m_buffer_level_ready && (buffer_level > m_minimum_buffer_level || (queued_frames > 0)) && (ret = DequeueBuffer()) == 0)
+  const bool captureMVC=m_am9Capture && am_private->video_format==VFORMAT_H264MVC;
+  // MVC uses the single-stream decoder. Its compressed buffer can be almost
+  // empty while decoded pairs are already available on nonblocking video10.
+  if ((captureMVC || (m_buffer_level_ready && (buffer_level > m_minimum_buffer_level || queued_frames>0))) &&
+      (ret = DequeueBuffer()) == 0)
   {
     pVideoPicture->iFlags = 0;
 
@@ -3423,6 +3485,15 @@ CDVDVideoCodec::VCReturn CAMLCodec::GetPicture(VideoPicture *pVideoPicture)
 
     return CDVDVideoCodec::VC_PICTURE;
   }
+  else if (captureMVC && ret!=EAGAIN)
+  {
+    CLog::Log(LOGERROR,"AM9 VPU MVC dequeue error={}",ret);
+    return CDVDVideoCodec::VC_ERROR;
+  }
+  else if (captureMVC && m_drain && !queued_frames)
+    return CDVDVideoCodec::VC_EOF;
+  else if (captureMVC && !m_drain && buffer_level<85.0f && elapsed_since_last_frame<=std::chrono::seconds(m_decoder_timeout))
+    return CDVDVideoCodec::VC_BUFFER;
   else if (m_drain && m_buffer_level_ready && (queued_frames == 0))
     return CDVDVideoCodec::VC_EOF;
   else if ((m_drain && m_buffer_level_ready) || (buffer_level > (streambuffer ? 100.0f : 10.0f)))

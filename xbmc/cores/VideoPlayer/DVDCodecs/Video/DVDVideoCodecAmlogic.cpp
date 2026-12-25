@@ -912,6 +912,22 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecAmlogic::GetPicture(VideoPicture* pVideoP
   return retVal;
 }
 
+bool CDVDVideoCodecAmlogic::AM9Started() const
+{
+  return m_opened && m_Codec && m_Codec->IsOpen();
+}
+
+bool CDVDVideoCodecAmlogic::AM9OpenFailed() const
+{
+  return m_opened && !AM9Started();
+}
+
+void CDVDVideoCodecAmlogic::RequestAM9Capture()
+{
+  if (m_Codec)
+    m_Codec->RequestAM9Capture();
+}
+
 void CDVDVideoCodecAmlogic::SetCodecControl(int flags)
 {
   if (m_codecControlFlags != flags)
