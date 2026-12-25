@@ -76,7 +76,8 @@ public:
   CDVDVideoCodec::VCReturn GetPicture(VideoPicture* pVideoPicture);
 
   void          SetSpeed(int speed);
-  void          SetDrain(bool drain);
+  void          SetDrain(bool drain, bool inputEnd);
+  bool          IsInputEnded() const { return m_inputEndSent; }
   void          SetDoviZeroLevel5(bool value);
   void          SetHevcMvPair(int doubleWriteMode, int pocOffset)
   {
@@ -162,6 +163,8 @@ private:
   DllLibAmCodec   *m_dll;
   std::atomic<bool> m_opened;
   bool             m_drain = false;
+  bool             m_inputWritten{false};
+  bool             m_inputEndSent{false};
   am_private_t    *am_private;
   CDVDStreamInfo   m_hints;
   int              m_speed;
