@@ -175,11 +175,11 @@ unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
   return total - frames;
 }
 
-void CAudioSinkAE::Drain()
+void CAudioSinkAE::Drain(bool wait)
 {
   std::unique_lock lock(m_critSection);
   if (m_pAudioStream)
-    m_pAudioStream->Drain(true);
+    m_pAudioStream->Drain(wait);
 }
 
 void CAudioSinkAE::SetVolume(float volume)
@@ -321,6 +321,11 @@ double CAudioSinkAE::GetPlayingPts()
 double CAudioSinkAE::GetSyncError()
 {
   return m_syncError;
+}
+
+bool CAudioSinkAE::IsInSync() const
+{
+  return m_syncErrorTime != 0;
 }
 
 void CAudioSinkAE::SetSyncErrorCorrection(double correction)
