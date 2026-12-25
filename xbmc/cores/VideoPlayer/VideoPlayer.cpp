@@ -1651,6 +1651,7 @@ void CVideoPlayer::Prepare()
   m_inputEnded = false;
   m_audioInputEndSent = false;
   m_videoDrainSent = false;
+  m_videoInputEndSent = false;
   m_offset_pts = 0;
   m_CurrentAudio.lastdts = DVD_NOPTS_VALUE;
   m_CurrentVideo.lastdts = DVD_NOPTS_VALUE;
@@ -2046,6 +2047,7 @@ void CVideoPlayer::Process()
         if(m_dvd.state == DVDSTATE_STILL)
         {
           // no input follows until the disc moves on
+          DrainVideo(true);
           m_inputEnded = true;
 
           if (m_dvd.iDVDStillTime > 0ms)
@@ -2111,11 +2113,8 @@ void CVideoPlayer::Process()
         continue;
       }
 
-      if (!m_videoDrainSent && m_CurrentVideo.id >= 0 && m_CurrentVideo.packets > 0)
-      {
-        m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN));
-        m_videoDrainSent = true;
-      }
+      // a demuxer can also come back empty on a late read
+      DrainVideo(m_pDemuxer && m_pDemuxer->IsAtEnd());
       m_inputEnded = true;
 
       m_CurrentAudio.inited = false;
@@ -2371,6 +2370,7 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
     m_clock.GetClock()/1000000.0,m_processInfo->GetLevelVQ());
   m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
   m_videoDrainSent = false;
+  m_videoInputEndSent = false;
 
   if (!drop)
     m_CurrentVideo.packets++;
@@ -2549,6 +2549,18 @@ bool CVideoPlayer::ShouldWaitForSync(std::chrono::steady_clock::time_point now)
   if (!m_syncWait)
     m_syncWait = now;
   return now - *m_syncWait < NAV_SYNC_WAIT_MAX;
+}
+
+// once for each run of video input, and once more when its end becomes known
+void CVideoPlayer::DrainVideo(bool inputEnd)
+{
+  if (m_CurrentVideo.id < 0 || m_CurrentVideo.packets == 0 || m_videoInputEndSent ||
+      (m_videoDrainSent && !inputEnd))
+    return;
+
+  m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgBool>(CDVDMsg::VIDEO_DRAIN, inputEnd));
+  m_videoDrainSent = true;
+  m_videoInputEndSent = inputEnd;
 }
 
 void CVideoPlayer::HandlePlaySpeed()
@@ -5426,6 +5438,7 @@ void CVideoPlayer::FlushBuffers(const double pts,
   m_inputEnded = false;
   m_audioInputEndSent = false;
   m_videoDrainSent = false;
+  m_videoInputEndSent = false;
   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
 
   double startpts;
