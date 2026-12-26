@@ -210,5 +210,6 @@ private:
   RenderStereoMode m_stereo_mode;
   CHDRCapabilities m_hdr_caps;
   bool m_is_widescreen = false;
+  std::string m_preferredMode;
   bool m_support_3d = false;
 };
