@@ -1071,6 +1071,11 @@ void CAMLDisplay::aml_refresh_display_caps()
 
   m_is_widescreen = is_widescreen;
 
+  CSysfsPath preferred_mode{"/sys/class/amhdmitx/amhdmitx0/preferred_mode"};
+  m_preferredMode =
+    preferred_mode.Exists() ? preferred_mode.Get<std::string>().value_or("") : "";
+  StringUtils::Trim(m_preferredMode);
+
   // refresh 3D capability
   bool support_3d = false;
   CSysfsPath amhdmitx0_support_3d{"/sys/class/amhdmitx/amhdmitx0/support_3d"};
@@ -1299,7 +1304,8 @@ bool CAMLDisplay::aml_mode_to_resolution(const char *mode, RESOLUTION_INFO *res)
   // Fix pixel ratio when 4:3 resolution is used on wide screen
   // 1440 and 2880 wide sd modes span the same picture as 720 wide ones
   const float res_ratio = static_cast<float>(res->iScreenWidth) / res->iScreenHeight;
-  if (res_ratio < 1.65f && m_is_widescreen)
+  const bool native16x10 = res_ratio > 1.55f && fromMode == m_preferredMode;
+  if (res_ratio < 1.65f && m_is_widescreen && !native16x10)
     res->fPixelRatio = (16.0f / 9.0f) / res_ratio;
   else if (res_ratio > 1.8f && res->iScreenHeight <= 576)
     res->fPixelRatio = (m_is_widescreen ? 16.0f / 9.0f : 4.0f / 3.0f) * res->iHeight / res->iWidth;
