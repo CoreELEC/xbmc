@@ -1358,7 +1358,8 @@ bool CAMLDisplay::aml_mode_to_resolution(const char *mode, RESOLUTION_INFO *res)
   }
 
   res->iWidth  = std::min(nativeGui ? width  : (width  <= 1920 ? width  : width  / 2), 3840);
-  res->iHeight = std::min(nativeGui ? height : (height <= 1080 ? height : height / 2), 2160);
+  res->iHeight = std::min(
+    nativeGui || width <= 1920 || height <= 1080 ? height : height / 2, 2160);
   res->iScreenWidth = width;
   res->iScreenHeight = height;
   res->dwFlags = (*smode == 'p') ? D3DPRESENTFLAG_PROGRESSIVE : D3DPRESENTFLAG_INTERLACED;
