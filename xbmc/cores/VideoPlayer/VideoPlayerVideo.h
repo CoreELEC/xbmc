@@ -68,6 +68,7 @@ public:
   void SetSubtitleDelay(double delay) override { m_iSubtitleDelay = delay; }
   bool IsStalled() const override { return m_stalled; }
   bool IsRewindStalled() const override { return m_rewindStalled; }
+  bool IsDraining() const override { return m_pendingDrains > 0; }
   double GetCurrentPts() override;
   double GetOutputDelay() override; /* returns the expected delay, from that a packet is put in queue */
   std::string GetPlayerInfo() override;
@@ -146,6 +147,8 @@ protected:
 
   BitstreamStats m_videoStats;
 
+  // outlives the queue, whose messages count it down
+  std::atomic<int> m_pendingDrains{0};
   CDVDMessageQueue m_messageQueue;
   CDVDMessageQueue& m_messageParent;
   CDVDStreamInfo m_hints;
@@ -157,4 +160,5 @@ protected:
   VideoPicture m_picture;
 
   EOutputState m_outputSate{OUTPUT_NORMAL};
+  bool m_noPicture{false};
 };

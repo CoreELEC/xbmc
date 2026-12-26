@@ -546,9 +546,12 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           DiscardSound(sound);
           return;
         case CActiveAEDataProtocol::DRAINSTREAM:
+          MsgStreamParameter *par;
           CActiveAEStream *stream;
-          stream = *(CActiveAEStream**)msg->data;
+          par = reinterpret_cast<MsgStreamParameter*>(msg->data);
+          stream = par->stream;
           stream->m_drain = true;
+          stream->m_drainWait = par->parameter.int_par != 0;
           stream->m_processingBuffers->SetDrain(true);
           msg->Reply(CActiveAEDataProtocol::ACC);
           stream->m_streamPort->SendInMessage(CActiveAEDataProtocol::STREAMDRAINED);
@@ -996,8 +999,11 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           m_state = AE_TOP_CONFIGURED_PLAY;
           return;
         case CActiveAEDataProtocol::DRAINSTREAM:
-          stream = *(CActiveAEStream**)msg->data;
+          MsgStreamParameter *par;
+          par = reinterpret_cast<MsgStreamParameter*>(msg->data);
+          stream = par->stream;
           stream->m_drain = true;
+          stream->m_drainWait = par->parameter.int_par != 0;
           stream->m_processingBuffers->SetDrain(true);
           m_extTimeout = 0ms;
           m_state = AE_TOP_CONFIGURED_PLAY;
@@ -2172,7 +2178,7 @@ bool CActiveAE::RunStages()
   {
     if (stream->m_paused)
       return true;
-    if (stream->m_drain)
+    if (stream->m_drainWait)
       return false;
     if (!m_displayLost || !stream->m_pClock || stream->m_freed || !stream->m_pClock->IsClockHeld())
       return false;
@@ -2220,10 +2226,12 @@ bool CActiveAE::RunStages()
       if ((*it)->m_processingBuffers->IsDrained() &&
           (*it)->m_processingSamples.empty())
       {
-        (*it)->m_streamPort->SendInMessage(CActiveAEDataProtocol::STREAMDRAINED);
         (*it)->m_drain = false;
+        (*it)->m_drainWait = false;
         (*it)->m_processingBuffers->SetDrain(false);
         (*it)->m_started = false;
+        // the stream takes buffers again in the next pass
+        busy = true;
 
         // set variables being polled via stream interface
         std::unique_lock lock((*it)->m_streamLock);
@@ -2241,6 +2249,7 @@ bool CActiveAE::RunStages()
         (*it)->m_streamDrained = true;
         (*it)->m_streamDraining = false;
         (*it)->m_streamFading = false;
+        (*it)->m_streamPort->SendInMessage(CActiveAEDataProtocol::STREAMDRAINED);
       }
     }
   }
@@ -2291,7 +2300,7 @@ bool CActiveAE::RunStages()
 
       // a start sync measures only against a running clock, and the silence an idle sink writes
       // ahead of a start counts from its next buffer report
-      if ((*it)->m_syncState != CAESyncInfo::SYNC_INSYNC && !(*it)->m_drain &&
+      if ((*it)->m_syncState != CAESyncInfo::SYNC_INSYNC && !(*it)->m_drainWait &&
           ((*it)->m_pClock->IsClockPaused() ||
            m_stats.GetSinkReports() == (*it)->m_syncSinkReports))
       {
@@ -2842,7 +2851,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     double shift{0.0};
     double startError{0.0};
     const int syncPhaseId = stream->m_pClock->FollowSyncPhase(shift, phasePeriod);
-    if (!stream->m_drain && (syncPhaseId == -1 || syncPhaseId != stream->m_syncPhaseId))
+    if (!stream->m_drainWait && (syncPhaseId == -1 || syncPhaseId != stream->m_syncPhaseId))
     {
       // held audio with a time, not measured late, waits behind silence for the measurement after
       // the hold; audio without a time can never be measured, so it is muted as late

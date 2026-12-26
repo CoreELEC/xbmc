@@ -566,6 +566,10 @@ bool CDVDVideoCodecAmlogic::AddData(const DemuxPacket &packet)
 
   if (pData)
   {
+    // a decoder at its end of stream takes new input only after a reset, as at a seek
+    if (m_Codec->IsInputEnded())
+      Reset();
+
     // named by how the EL arrives; a track pair can open with solo packets, so
     // dt-dl may correct an early st-dl
     if (m_dualLayer && m_streamMeta.structure != "dt-dl")
@@ -885,7 +889,7 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecAmlogic::GetPicture(VideoPicture* pVideoP
     m_metadataSequencer.Consume(pVideoPicture->pts, m_frameMeta);
     pVideoPicture->videoBuffer = m_videoBufferPool->Get();
     static_cast<CAMLVideoBuffer*>(pVideoPicture->videoBuffer)->Set(this, m_Codec,
-     m_Codec->GetOMXPts(), m_Codec->GetAmlDuration(), m_Codec->GetBufferIndex(),
+     m_Codec->GetAmlDuration(), m_Codec->GetBufferIndex(),
      m_Codec->IsProgressive(), m_metadataToken, m_frameMeta, m_sdrWhite, m_sdrGamma);;
   }
 
@@ -920,7 +924,8 @@ void CDVDVideoCodecAmlogic::SetCodecControl(int flags)
     m_codecControlFlags = flags;
 
     if (m_Codec)
-      m_Codec->SetDrain((flags & DVD_CODEC_CTRL_DRAIN) != 0);
+      m_Codec->SetDrain((flags & DVD_CODEC_CTRL_DRAIN) != 0,
+                        (flags & DVD_CODEC_CTRL_INPUT_END) != 0);
   }
 }
 

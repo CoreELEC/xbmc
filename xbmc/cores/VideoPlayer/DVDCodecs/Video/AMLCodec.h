@@ -76,7 +76,8 @@ public:
   CDVDVideoCodec::VCReturn GetPicture(VideoPicture* pVideoPicture);
 
   void          SetSpeed(int speed);
-  void          SetDrain(bool drain){m_drain = drain;};
+  void          SetDrain(bool drain, bool inputEnd);
+  bool          IsInputEnded() const { return m_inputEndSent; }
   void          SetDoviZeroLevel5(bool value);
   void          SetHevcMvPair(int doubleWriteMode, int pocOffset)
   {
@@ -87,7 +88,6 @@ public:
   void          SetHevcMvPairBaseLeft(bool baseLeft) { m_hevcMvPairBaseLeft = baseLeft; }
   void          SetVideoRect(const CRect &SrcRect, const CRect &DestRect);
   void          SetVideoRate(int videoRate);
-  uint64_t      GetOMXPts() const { return m_cur_pts; }
   uint32_t      GetBufferIndex() const { return m_bufferIndex; };
   bool          IsProgressive() const { return m_progressive; }
   float         GetBufferLevel(int new_chunk, int &data_len, int &free_len, int &size);
@@ -163,6 +163,8 @@ private:
   DllLibAmCodec   *m_dll;
   std::atomic<bool> m_opened;
   bool             m_drain = false;
+  bool             m_inputWritten{false};
+  bool             m_inputEndSent{false};
   am_private_t    *am_private;
   CDVDStreamInfo   m_hints;
   int              m_speed;
@@ -206,6 +208,7 @@ private:
   CProcessInfo &m_processInfo;
   int m_decoder_timeout;
   std::chrono::time_point<std::chrono::system_clock> m_tp_last_frame;
+  std::chrono::time_point<std::chrono::system_clock> m_tp_drain;
 
   bool            m_buffer_level_ready;
   float           m_minimum_buffer_level;

@@ -54,6 +54,7 @@ public:
     PLAYER_REPORT_STATE,
     PLAYER_FRAME_ADVANCE,
     PLAYER_DISPLAY_RESET,           // report display reset event
+    PLAYER_STREAM_DRAINED,          // sent when a sub player's drain ended
 
     // demuxer related messages
     DEMUXER_PACKET,                 // data packet
@@ -61,7 +62,7 @@ public:
 
     // video related messages
     VIDEO_SET_ASPECT,               // set aspectratio of video
-    VIDEO_DRAIN,                    // wait for decoder to output last frame
+    VIDEO_DRAIN,                    // wait for decoder to output last frame; true: input ended
 
     // subtitle related messages
     SUBTITLE_CLUTCHANGE,

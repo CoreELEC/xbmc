@@ -35,13 +35,12 @@ class CAMLVideoBuffer : public CVideoBuffer
 {
 public:
   CAMLVideoBuffer(int id) : CVideoBuffer(id) {};
-  void Set(CDVDVideoCodecAmlogic *codec, std::shared_ptr<CAMLCodec> amlcodec, uint64_t omxPts, int amlDuration, uint32_t bufferIndex,
+  void Set(CDVDVideoCodecAmlogic *codec, std::shared_ptr<CAMLCodec> amlcodec, int amlDuration, uint32_t bufferIndex,
            bool progressive, uint32_t metadataToken, AMLFrameMetadataPtr metadata, float sdrWhite,
            float sdrGamma)
   {
     m_codec = codec;
     m_amlCodec = amlcodec;
-    m_omxPts = omxPts;
     m_amlDuration = amlDuration;
     m_bufferIndex = bufferIndex;
     m_progressive = progressive;
@@ -53,7 +52,6 @@ public:
 
   CDVDVideoCodecAmlogic* m_codec;
   std::shared_ptr<CAMLCodec> m_amlCodec;
-  uint64_t m_omxPts;
   int m_amlDuration;
   uint32_t m_bufferIndex;
   bool m_progressive{false};

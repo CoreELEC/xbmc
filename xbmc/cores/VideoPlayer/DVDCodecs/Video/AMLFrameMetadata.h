@@ -252,6 +252,7 @@ inline bool AMLFrameMetadataGetLabel(std::string& value, int info)
 
 enum
 {
+  HEVC_NAL_EOB_NUT = 37,
   HEVC_NAL_SEI_PREFIX = 39,
   HEVC_NAL_UNSPEC62 = 62 // Dolby Vision RPU
 };

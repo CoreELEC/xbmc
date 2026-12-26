@@ -887,6 +887,9 @@ bool CVideoPlayer::CloseFile(bool reopen)
   if(m_pInputStream)
     m_pInputStream->Abort();
 
+  // a wait for messages does not wake on the stop
+  m_messenger.Abort();
+
   m_renderManager.UnInit();
 
   CLog::Log(LOGINFO, "VideoPlayer: waiting for threads to exit");
@@ -1598,6 +1601,10 @@ void CVideoPlayer::Prepare()
   m_CurrentAudioID3.hint.Clear();
   m_SpeedState.Reset(DVD_NOPTS_VALUE);
   m_seekStart = false;
+  m_inputEnded = false;
+  m_audioInputEndSent = false;
+  m_videoDrainSent = false;
+  m_videoInputEndSent = false;
   m_offset_pts = 0;
   m_CurrentAudio.lastdts = DVD_NOPTS_VALUE;
   m_CurrentVideo.lastdts = DVD_NOPTS_VALUE;
@@ -1970,6 +1977,10 @@ void CVideoPlayer::Process()
         // stills will be skipped
         if(m_dvd.state == DVDSTATE_STILL)
         {
+          // no input follows until the disc moves on
+          DrainVideo(true);
+          m_inputEnded = true;
+
           if (m_dvd.iDVDStillTime > 0ms)
           {
             const auto now = std::chrono::steady_clock::now();
@@ -2029,10 +2040,9 @@ void CVideoPlayer::Process()
         continue;
       }
 
-      if (m_CurrentVideo.inited)
-      {
-        m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN));
-      }
+      // a demuxer can also come back empty on a late read
+      DrainVideo(m_pDemuxer && m_pDemuxer->IsAtEnd());
+      m_inputEnded = true;
 
       m_CurrentAudio.inited = false;
       m_CurrentVideo.inited = false;
@@ -2044,11 +2054,20 @@ void CVideoPlayer::Process()
       // if we are caching, start playing it again
       SetCaching(CACHESTATE_DONE);
 
-      // while players are still playing, keep going to allow seekbacks
-      if (m_VideoPlayerAudio->HasData() ||
-          m_VideoPlayerVideo->HasData())
+      if (m_CurrentAudio.id >= 0 && !m_audioInputEndSent && !m_VideoPlayerAudio->HasData() &&
+          !m_VideoPlayerVideo->HasData())
       {
-        CThread::Sleep(100ms);
+        m_VideoPlayerAudio->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::GENERAL_EOF));
+        m_audioInputEndSent = true;
+      }
+
+      // while players are still playing, keep going to allow seekbacks; only the decoder knows
+      // when it has handed out its last picture
+      if (m_VideoPlayerAudio->HasData() ||
+          m_VideoPlayerVideo->HasData() ||
+          m_VideoPlayerVideo->IsDraining())
+      {
+        m_messenger.WaitForMessage(100ms);
         continue;
       }
 
@@ -2066,7 +2085,10 @@ void CVideoPlayer::Process()
     }
 
     if (STREAM_SOURCE_MASK(pStream->source) != STREAM_SOURCE_DEMUX_SUB)
+    {
       m_syncWait.reset();
+      m_inputEnded = false;
+    }
 
     // see if we can find something better to play
     CheckBetterStream(m_CurrentAudio,    pStream);
@@ -2245,6 +2267,7 @@ void CVideoPlayer::ProcessAudioData(CDemuxStream* pStream, DemuxPacket* pPacket)
     pPacket->iSize, pPacket->dts/DVD_TIME_BASE, pPacket->pts/DVD_TIME_BASE, pPacket->duration/1000.0, m_clock.GetClock() / DVD_TIME_BASE, drop, m_VideoPlayerAudio->GetLevel());
 
   m_VideoPlayerAudio->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
+  m_audioInputEndSent = false;
 
   if (!drop)
     m_CurrentAudio.packets++;
@@ -2274,6 +2297,8 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
     pPacket->iSize, pPacket->dts/1000000, pPacket->pts/1000000, pPacket->duration/1000.0,
     m_clock.GetClock()/1000000.0,m_processInfo->GetLevelVQ());
   m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgDemuxerPacket>(pPacket, drop));
+  m_videoDrainSent = false;
+  m_videoInputEndSent = false;
 
   if (!drop)
     m_CurrentVideo.packets++;
@@ -2456,6 +2481,18 @@ bool CVideoPlayer::ShouldWaitForSync(std::chrono::steady_clock::time_point now)
   return true;
 }
 
+// once for each run of video input, and once more when its end becomes known
+void CVideoPlayer::DrainVideo(bool inputEnd)
+{
+  if (m_CurrentVideo.id < 0 || m_CurrentVideo.packets == 0 || m_videoInputEndSent ||
+      (m_videoDrainSent && !inputEnd))
+    return;
+
+  m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsgBool>(CDVDMsg::VIDEO_DRAIN, inputEnd));
+  m_videoDrainSent = true;
+  m_videoInputEndSent = inputEnd;
+}
+
 void CVideoPlayer::HandlePlaySpeed()
 {
   const bool isInMenu = IsInMenuInternal();
@@ -2626,7 +2663,9 @@ void CVideoPlayer::HandlePlaySpeed()
                  (!m_VideoPlayerAudio->AcceptsData() && m_processInfo->GetLevelVQ() < 10);
     bool audio = m_CurrentAudio.id < 0 || (m_CurrentAudio.syncState == IDVDStreamPlayer::SYNC_WAITSYNC) ||
                  (m_CurrentAudio.packets == 0 && m_CurrentVideo.packets > threshold) ||
-                 (!m_VideoPlayerVideo->AcceptsData() && m_VideoPlayerAudio->GetLevel() < 10);
+                 (!m_VideoPlayerVideo->AcceptsData() && m_VideoPlayerAudio->GetLevel() < 10) ||
+                 (m_inputEnded && m_CurrentAudio.syncState == IDVDStreamPlayer::SYNC_STARTING &&
+                  !m_VideoPlayerAudio->HasData());
 
     const bool syncAudio = m_CurrentAudio.syncState == IDVDStreamPlayer::SYNC_WAITSYNC &&
                            (m_CurrentAudio.avsync == CCurrentStream::AV_SYNC_CONT ||
@@ -5217,6 +5256,10 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   m_syncStartPtsWait.reset();
   m_startHeldForLead = false;
   m_seekStart = false;
+  m_inputEnded = false;
+  m_audioInputEndSent = false;
+  m_videoDrainSent = false;
+  m_videoInputEndSent = false;
   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
 
   double startpts;

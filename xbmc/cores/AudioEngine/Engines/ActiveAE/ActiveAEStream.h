@@ -283,6 +283,8 @@ protected:
   std::unique_ptr<CActiveAEDataProtocol> m_streamPort;
   CEvent m_inMsgEvent;
   bool m_drain;
+  // whether the caller waits for the drain, which then runs without the player's clock
+  bool m_drainWait{false};
   bool m_paused;
   bool m_started;
   CAELimiter m_limiter;

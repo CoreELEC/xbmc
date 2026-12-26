@@ -46,6 +46,7 @@ public:
   double GetMaxDelay(); // returns total time of audio in AE for the stream
   double GetDelay(); // returns the time it takes to play a packet if we add one at this time
   double GetSyncError();
+  bool IsInSync() const; // whether the engine had the stream in sync at its last packet
   void SetSyncErrorCorrection(double correction);
   bool TakeHandedOverSyncError(bool& exact);
   void SetSeekStart(bool seekStart);
@@ -57,7 +58,7 @@ public:
 
   void SetResampleMode(int mode);
   void Flush();
-  void Drain();
+  void Drain(bool wait);
   void AbortAddPackets();
 
   double GetClock() override;
