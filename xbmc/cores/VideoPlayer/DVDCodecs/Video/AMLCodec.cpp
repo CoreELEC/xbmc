@@ -46,6 +46,7 @@
 #include <sys/poll.h>
 #include <sys/eventfd.h>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <thread>
 #include "aom_integer.h"
@@ -337,7 +338,7 @@ constexpr uint64_t PTS_US64_BASE = 100ULL << 32;
 
 uint64_t PtsToDecoder(double pts)
 {
-  pts += PTS_US64_BASE;
+  pts = std::floor(pts) + PTS_US64_BASE;
   return pts >= 1.0 ? static_cast<uint64_t>(pts) : UINT64_0;
 }
 
