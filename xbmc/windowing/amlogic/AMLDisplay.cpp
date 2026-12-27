@@ -1480,8 +1480,8 @@ bool CAMLDisplay::aml_probe_resolutions(std::vector<RESOLUTION_INFO> &resolution
           case 30:
           case 60:
             res.fRefreshRate = FractionalRate(res.fRefreshRate);
-            // the 1000/1001 variant of a vesa mode (suffix V) is no cea mode
-            if (!StringUtils::EndsWith(res.strId, "V") && connectorHasMode(res))
+            // vesa modes (suffix V) have no 1000/1001 variant
+            if (StringUtils::EndsWith(res.strId, "V") || connectorHasMode(res))
               break;
             res.strMode       = StringUtils::Format("{:d}x{:d} @ {:.2f}{} - Full Screen", res.iScreenWidth, res.iScreenHeight, res.fRefreshRate,
               res.dwFlags & D3DPRESENTFLAG_INTERLACED ? "i" : "");
