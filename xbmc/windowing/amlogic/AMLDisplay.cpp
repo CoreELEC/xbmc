@@ -1347,17 +1347,6 @@ bool CAMLDisplay::aml_probe_resolutions(std::vector<RESOLUTION_INFO> &resolution
 
   valstr = m_amlDRMUtils->aml_get_drmDevice_modes();
 
-  CSysfsPath vesa{"/flash/vesa.enable"};
-  if (vesa.Exists())
-  {
-    CSysfsPath vesa_cap{"/sys/class/amhdmitx/amhdmitx0/vesa_cap"};
-    if (vesa_cap.Exists())
-    {
-      addstr = vesa_cap.Get<std::string>().value_or("");
-      valstr += "\n" + addstr;
-    }
-  }
-
   if (aml_display_support_3d())
   {
     CSysfsPath user_dcapfile_3d{CSpecialProtocol::TranslatePath("special://home/userdata/disp_cap_3d")};
@@ -1376,11 +1365,19 @@ bool CAMLDisplay::aml_probe_resolutions(std::vector<RESOLUTION_INFO> &resolution
 
 
   std::vector<std::string> probe_str = StringUtils::Split(valstr, "\n");
+  const bool vesaEnabled = CSysfsPath{"/flash/vesa.enable"}.Exists();
+  const std::string activeMode = m_amlDRMUtils->aml_get_drmDevice_mode();
+  const std::string bootMode = aml_get_preferred_mode();
 
   resolutions.clear();
   RESOLUTION_INFO res;
   for (std::vector<std::string>::const_iterator i = probe_str.begin(); i != probe_str.end(); ++i)
   {
+    // the driver marks VESA modes with a trailing V
+    if (!vesaEnabled && StringUtils::EndsWith(*i, "V") && *i != m_preferredMode &&
+        *i != activeMode && *i != bootMode)
+      continue;
+
     if (((StringUtils::StartsWith(i->c_str(), "4k2k")) && (aml_support_h264_4k2k() > AML_NO_H264_4K2K)) || !(StringUtils::StartsWith(i->c_str(), "4k2k")))
     {
       if (aml_mode_to_resolution(i->c_str(), &res))
