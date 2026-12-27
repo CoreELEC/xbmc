@@ -274,17 +274,15 @@ void CWinSystemAmlogic::HotplugEvent()
   // RefreshResolutions() took the mode in use as the desktop mode, during playback that is
   // the mode of the video and the GUI would stay in it after playback stops
   if (res > RES_DESKTOP)
-    displaySettings.GetResolutionInfo(RES_DESKTOP) = displaySettings.GetResolutionInfo(res);
-
-  // A calibration is applied only to the first resolution with its mode, for the GUI mode that
-  // is RES_DESKTOP. Copy it to the custom one, the GUI returns to that after playback if the
-  // GUI mode was changed since the start
-  displaySettings.ApplyCalibrations();
-  if (res > RES_DESKTOP)
   {
-    displaySettings.GetResolutionInfo(res) = displaySettings.GetResolutionInfo(RES_DESKTOP);
+    displaySettings.GetResolutionInfo(RES_DESKTOP) = displaySettings.GetResolutionInfo(res);
     res = RES_DESKTOP;
   }
+
+  // The GUI mode is RES_DESKTOP now. If it was changed since the start the current resolution is
+  // still a custom one, but a calibration is applied only to the first resolution with its mode
+  displaySettings.SetCurrentResolution(res);
+  displaySettings.ApplyCalibrations();
 
   m_amlDisplay->SetHotPlug();
   CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(res, true);
