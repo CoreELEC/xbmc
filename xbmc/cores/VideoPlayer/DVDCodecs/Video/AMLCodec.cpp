@@ -2890,6 +2890,7 @@ void CAMLCodec::Reset()
   m_last_pts = DVD_NOPTS_VALUE;
   m_state = 0;
   m_buffer_level_ready = false;
+  m_tp_last_frame = std::chrono::system_clock::now();
 
   SetSpeed(m_speed);
 
@@ -2902,6 +2903,12 @@ bool CAMLCodec::AddData(uint8_t *pData, size_t iSize, double dts, double pts)
   int chunk_size = calc_chunk_size(iSize);
   float new_buffer_level = GetBufferLevel(chunk_size, data_len, free_len, size);
   bool streambuffer(am_private->gcodec.dec_mode == STREAM_TYPE_STREAM);
+
+  // the decoder is silent without input, a break in the input does not count for the decoder timeout
+  const auto now = std::chrono::system_clock::now();
+  if (now - m_tp_last_input > std::chrono::seconds(1))
+    m_tp_last_frame += now - std::max(m_tp_last_input, m_tp_last_frame);
+  m_tp_last_input = now;
 
   if (!m_buffer_level_ready)
   {
@@ -3464,7 +3471,8 @@ CDVDVideoCodec::VCReturn CAMLCodec::GetPicture(VideoPicture *pVideoPicture)
   }
   else if (draining || (buffer_level > (streambuffer ? 100.0f : 10.0f)))
     return CDVDVideoCodec::VC_NONE;
-  else if (ret != EAGAIN || elapsed_since_last_frame > std::chrono::seconds(m_decoder_timeout))
+  else if (ret != EAGAIN ||
+           m_tp_last_input - m_tp_last_frame > std::chrono::seconds(m_decoder_timeout))
   {
     CLog::Log(LOGERROR, "CAMLCodec::GetPicture: time elapsed since last frame: {:d}ms ({:d}:{})",
       elapsed_since_last_frame.count(), ret, strerror(ret));
@@ -3518,7 +3526,11 @@ void CAMLCodec::SetDrain(bool drain, bool inputEnd)
   if (drain && !m_drain)
     m_tp_drain = now;
   else if (!drain && m_drain)
+  {
     m_tp_last_frame += now - std::max(m_tp_drain, m_tp_last_frame);
+    // the drain is subtracted here, AddData must not subtract it again
+    m_tp_last_input = now;
+  }
 
   m_drain = drain;
 }
