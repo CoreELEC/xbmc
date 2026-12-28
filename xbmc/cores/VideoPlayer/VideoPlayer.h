@@ -430,7 +430,9 @@ protected:
   void DestroyPlayers();
 
   void Prepare();
-  bool ShouldDeferSync(bool ready, std::chrono::steady_clock::time_point now);
+  bool ShouldDeferSync(bool ready, bool canVideoFollow, std::chrono::steady_clock::time_point now);
+  bool CanVideoFollow() const; //!< Whether the video player can still get a picture to start with
+  void ExtendSyncWait(std::chrono::steady_clock::duration readTime);
   bool ShouldWaitForSync(std::chrono::steady_clock::time_point now);
   void DrainVideo(bool inputEnd);
   bool OpenStream(CCurrentStream& current, int64_t demuxerId, int iStream, int source, bool reset = true);
