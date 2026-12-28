@@ -208,6 +208,7 @@ private:
   CProcessInfo &m_processInfo;
   int m_decoder_timeout;
   std::chrono::time_point<std::chrono::system_clock> m_tp_last_frame;
+  std::chrono::time_point<std::chrono::system_clock> m_tp_last_input;
   std::chrono::time_point<std::chrono::system_clock> m_tp_drain;
 
   bool            m_buffer_level_ready;
