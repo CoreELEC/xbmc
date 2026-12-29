@@ -725,6 +725,21 @@ void CWinSystemAmlogicGLESContext::CompositeGui()
   SetViewPort(viewPort);
 }
 
+bool CWinSystemAmlogicGLESContext::BindTextureUploadContext()
+{
+  return m_pGLContext->BindTextureUploadContext();
+}
+
+bool CWinSystemAmlogicGLESContext::UnbindTextureUploadContext()
+{
+  return m_pGLContext->UnbindTextureUploadContext();
+}
+
+bool CWinSystemAmlogicGLESContext::HasContext()
+{
+  return m_pGLContext->HasContext();
+}
+
 EGLDisplay CWinSystemAmlogicGLESContext::GetEGLDisplay() const
 {
   return m_pGLContext->GetEGLDisplay();
