@@ -763,7 +763,8 @@ void CRenderManager::UnInit()
   m_dvdClock.GetVsyncPhase().SetPhasePeriod(0);
   m_picture.Reset();
   m_bRenderGUI = false;
-  CServiceBroker::GetWinSystem()->GetGfxContext().SetHDRType(m_picture.hdrType);
+  if (auto* winSystem = CServiceBroker::GetWinSystem())
+    winSystem->GetGfxContext().SetHDRType(m_picture.hdrType);
 
   m_initEvent.Set();
 }
