@@ -224,8 +224,6 @@ void CWinSystemAmlogic::HotplugEvent()
   drmModeConnection connection;
   int mode_count = m_amlDisplay->aml_get_display_modes_count(&connection);
 
-  RefreshDisplayCapabilities();
-
   if (connection == DRM_MODE_DISCONNECTED && mode_count == 1)
   {
     CLog::Log(LOGWARNING,
@@ -233,6 +231,10 @@ void CWinSystemAmlogic::HotplugEvent()
       mode_count);
     return;
   }
+
+  // A disconnected connector reports no capabilities. A video opened before the display is back
+  // would not use Dolby Vision or HDR10+, so the last known ones are kept until then
+  RefreshDisplayCapabilities();
 
   std::string preferred_mode = m_amlDisplay->aml_get_preferred_mode();
   RESOLUTION res = static_cast<RESOLUTION>(RES_DESKTOP);
