@@ -740,24 +740,14 @@ int CAMLDRMUtils::aml_get_drmProperty(std::string name,
   unsigned int id = 0;
 
   if (!aml_get_drmDevice_connected())
-  {
     CLog::Log(LOGWARNING, "CAMLDRMUtils::{} - connector of drmDevice is not connected", __FUNCTION__);
-
-    switch (obj_type) {
-      case DRM_MODE_OBJECT_CONNECTOR:
-        if (m_connector)
-          id = m_connector->connector_id;
-        ret = get_drmProp(id, name, obj_type, data, data_len);
-        [[fallthrough]];
-      default:
-        return ret;
-    }
-  }
 
   switch (obj_type) {
     case DRM_MODE_OBJECT_CRTC:
       if (m_crtc)
         id = m_crtc->crtc_id;
+      else if (m_resources && m_resources->count_crtcs > 0)
+        id = m_resources->crtcs[0];
       break;
     case DRM_MODE_OBJECT_CONNECTOR:
       if (m_connector)
@@ -782,25 +772,16 @@ void CAMLDRMUtils::aml_set_drmProperty(std::string name, unsigned int obj_type, 
   std::unique_lock<CCriticalSection> lock(m_drmSection);
   unsigned int id = 0;
 
+  // set it also while disconnected, the codec sets those of the CRTC only once per video
   if (!aml_get_drmDevice_connected())
-  {
     CLog::Log(LOGWARNING, "CAMLDRMUtils::{} - connector of drmDevice is not connected", __FUNCTION__);
-
-    switch (obj_type) {
-      case DRM_MODE_OBJECT_CONNECTOR:
-        if (m_connector)
-          id = m_connector->connector_id;
-        set_drmProp(id, name, obj_type, value, NULL);
-        [[fallthrough]];
-      default:
-        return;
-    }
-  }
 
   switch (obj_type) {
     case DRM_MODE_OBJECT_CRTC:
       if (m_crtc)
         id = m_crtc->crtc_id;
+      else if (m_resources && m_resources->count_crtcs > 0)
+        id = m_resources->crtcs[0];
       break;
     case DRM_MODE_OBJECT_CONNECTOR:
       if (m_connector)
@@ -821,12 +802,6 @@ void CAMLDRMUtils::aml_set_drmProperty(std::string name, unsigned int obj_type, 
 {
   std::unique_lock<CCriticalSection> lock(m_drmSection);
   uint32_t mode_blobid = 0;
-
-  if (!aml_get_drmDevice_connected())
-  {
-    CLog::Log(LOGWARNING, "CAMLDRMUtils::{} - connector of drmDevice is not connected", __FUNCTION__);
-    return;
-  }
 
   if (drmModeCreatePropertyBlob(m_fd, value.c_str(), value.size(), &mode_blobid))
   {
