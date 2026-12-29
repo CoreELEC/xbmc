@@ -65,6 +65,10 @@ public:
   HdrCompositeVideo GetHdrCompositeVideo() override;
   bool GuiWillRender() const override { return m_guiWillRender; }
 
+  bool BindTextureUploadContext() override;
+  bool UnbindTextureUploadContext() override;
+  bool HasContext() override;
+
   EGLDisplay GetEGLDisplay() const;
   EGLSurface GetEGLSurface() const;
   EGLContext GetEGLContext() const;
