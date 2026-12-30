@@ -269,6 +269,14 @@ public:
   virtual bool SetHDR(const VideoPicture* videoPicture) { return false; }
   // UWP refreshes cached HDR state on the UI thread when this is queried.
   virtual bool IsHDRDisplay() { return false; }
+  /*! \brief Tell whether a video is being started, so that its player waits for IsDisplaySettled()
+   */
+  virtual void SetVideoStarting(bool starting) {}
+  /*! \brief Whether the display has had time to show a picture again after its mode or its HDR type
+   has changed. Polled by the player while a video is being started, always true otherwise.
+   \param pictureReady the first picture waits to be shown, so its HDR type is known
+   */
+  virtual bool IsDisplaySettled(bool pictureReady) { return true; }
   virtual HDR_STATUS ToggleHDR() { return HDR_STATUS::HDR_UNSUPPORTED; }
   virtual HDR_STATUS GetOSHDRStatus() { return HDR_STATUS::HDR_UNSUPPORTED; }
   virtual CHDRCapabilities GetDisplayHDRCapabilities() const { return {}; }

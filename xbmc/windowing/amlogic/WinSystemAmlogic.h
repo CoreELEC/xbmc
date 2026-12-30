@@ -19,6 +19,9 @@
 #include "utils/EGLUtils.h"
 
 #include <atomic>
+#include <chrono>
+#include <mutex>
+#include <optional>
 #include <gbm.h>
 
 class IDispResource;
@@ -46,6 +49,8 @@ public:
   bool AllowsRefreshRateMultiples() const override;
   float GetGuiSdrPeakLuminance() const override;
   HDR_STATUS GetOSHDRStatus() override;
+  void SetVideoStarting(bool starting) override;
+  bool IsDisplaySettled(bool pictureReady) override;
 
   // prevent a stale renderer from restoring HDR GUI state owned by a newer session
   virtual uint64_t ConfigureHdrGuiSession(uint64_t owner, int colorTransfer, bool dvGraphics) = 0;
@@ -103,4 +108,11 @@ private:
   struct udev *m_udev;
   struct callback_data m_callback_data;
   std::atomic<bool> m_hotplugPending{false};
+
+  std::atomic<bool> m_videoStarting{false};
+  // when the mode or the HDR type of the output last changed, and that HDR type
+  std::mutex m_displayChangeMutex;
+  std::chrono::steady_clock::time_point m_displayChange;
+  std::string m_displayHdrStatus;
+  std::optional<std::chrono::steady_clock::time_point> m_displayAwaitsHdr;
 };

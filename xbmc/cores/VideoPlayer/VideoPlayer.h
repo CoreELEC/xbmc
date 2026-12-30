@@ -431,6 +431,7 @@ protected:
   void DestroyPlayers();
 
   void Prepare();
+  void AnnounceStreamsReady();
   bool ShouldDeferSync(bool ready, bool canVideoFollow, std::chrono::steady_clock::time_point now);
   bool CanVideoFollow() const; //!< Whether the video player can still get a picture to start with
   void ExtendSyncWait(std::chrono::steady_clock::duration readTime);

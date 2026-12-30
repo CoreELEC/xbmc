@@ -10,7 +10,10 @@
 
 #include <string.h>
 #include <float.h>
+#include <chrono>
 #include <exception>
+#include <mutex>
+#include <string>
 
 #include "ServiceBroker.h"
 #include "application/ApplicationComponents.h"
@@ -46,6 +49,17 @@
 #include "system_egl.h"
 
 using namespace KODI;
+using namespace std::chrono_literals;
+
+namespace
+{
+// What the HDMI output signals now, e.g. "SDR", "HDR10-GAMMA_ST2084" or "DolbyVision-Std"
+std::string GetOutputHdrStatus()
+{
+  CSysfsPath status{"/sys/class/amhdmitx/amhdmitx0/hdmi_hdr_status"};
+  return status.Exists() ? status.Get<std::string>().value_or("") : "";
+}
+} // namespace
 
 std::unique_ptr<CAMLDisplay> CWinSystemAmlogic::m_amlDisplay = nullptr;
 
@@ -413,6 +427,52 @@ bool CWinSystemAmlogic::DestroyWindowSystem()
   return true;
 }
 
+void CWinSystemAmlogic::SetVideoStarting(bool starting)
+{
+  if (starting)
+  {
+    // a change from before this start is over
+    std::lock_guard lock(m_displayChangeMutex);
+    m_displayHdrStatus = GetOutputHdrStatus();
+    m_displayAwaitsHdr.reset();
+  }
+  m_videoStarting = starting;
+}
+
+bool CWinSystemAmlogic::IsDisplaySettled(bool pictureReady)
+{
+  if (!m_videoStarting)
+    return true;
+
+  const std::chrono::milliseconds delay{
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+          "videoscreen.delayrefreshchange") *
+      100};
+  if (delay == 0ms)
+    return true;
+
+  const std::string hdrStatus = GetOutputHdrStatus();
+  const auto now = std::chrono::steady_clock::now();
+
+  std::lock_guard lock(m_displayChangeMutex);
+  if (hdrStatus != m_displayHdrStatus)
+  {
+    m_displayHdrStatus = hdrStatus;
+    m_displayChange = now;
+  }
+
+  // the change to HDR follows the first picture, if the output does not stay SDR
+  if (pictureReady && hdrStatus == "SDR" &&
+      GetGfxContext().GetHDRType() != StreamHdrType::HDR_TYPE_NONE)
+  {
+    if (!m_displayAwaitsHdr)
+      m_displayAwaitsHdr = now;
+    if (now - *m_displayAwaitsHdr < 1s)
+      return false;
+  }
+  return now - m_displayChange >= delay;
+}
+
 bool CWinSystemAmlogic::CreateNewWindow(const std::string& name,
                                     bool fullScreen,
                                     RESOLUTION_INFO& res)
@@ -424,10 +484,12 @@ bool CWinSystemAmlogic::CreateNewWindow(const std::string& name,
   m_nHeight       = res.iHeight;
   m_fRefreshRate  = res.fRefreshRate;
 
+  // A video that starts shows its first picture and waits for IsDisplaySettled() instead, as the
+  // display only learns the HDR type from that picture
   int delay = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt("videoscreen.delayrefreshchange");
-  if (delay > 0)
+  m_delayDispReset = delay > 0 && !m_videoStarting;
+  if (m_delayDispReset)
   {
-    m_delayDispReset = true;
     m_dispResetTimer.Set(std::chrono::milliseconds(static_cast<unsigned int>(delay * 100)));
   }
 
@@ -443,6 +505,10 @@ bool CWinSystemAmlogic::CreateNewWindow(const std::string& name,
                                            m_force_mode_switch, m_hotplug_mode_switch)))
   {
     m_bWindowCreated = true;
+
+    std::lock_guard lock(m_displayChangeMutex);
+    m_displayChange = std::chrono::steady_clock::now();
+    m_displayHdrStatus = GetOutputHdrStatus();
   }
 
   m_force_mode_switch = false;

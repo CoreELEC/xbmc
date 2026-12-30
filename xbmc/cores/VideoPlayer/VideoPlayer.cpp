@@ -1627,6 +1627,7 @@ void CVideoPlayer::Prepare()
   m_CurrentVideo.lastdts = DVD_NOPTS_VALUE;
   m_CurrentAudio.dispTime = 0;
   m_CurrentVideo.dispTime = 0;
+  CServiceBroker::GetWinSystem()->SetVideoStarting(true);
 
   IPlayerCallback *cb = &m_callback;
   CFileItem fileItem = m_item;
@@ -2028,7 +2029,7 @@ void CVideoPlayer::Process()
         continue;
       }
 
-      // a start held for the release lead keeps its queues; the hold ends on its own events
+      // a start held for the release lead or the display keeps its queues; the hold ends by itself
       if (m_startHeldForLead)
       {
         CThread::Sleep(10ms);
@@ -2530,11 +2531,34 @@ void CVideoPlayer::DrainVideo(bool inputEnd)
   m_videoInputEndSent = inputEnd;
 }
 
+void CVideoPlayer::AnnounceStreamsReady()
+{
+  if (m_State.streamsReady)
+    return;
+
+  // Activate the fullscreen-video skin now that streams are ready, so
+  // video frames will fully paint the swap chain from the first frame
+  // the skin is visible.
+  if (m_playerOptions.fullscreen)
+  {
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_SWITCHTOFULLSCREEN);
+  }
+
+  IPlayerCallback *cb = &m_callback;
+  CFileItem fileItem = m_item;
+  m_outboundEvents->Submit([=]() {
+    cb->OnAVStarted(fileItem);
+  });
+  m_State.streamsReady = true;
+}
+
 void CVideoPlayer::HandlePlaySpeed()
 {
   const bool isInMenu = IsInMenuInternal();
   const bool tolerateStall =
       isInMenu || (m_CurrentVideo.hint.flags & StreamFlags::FLAG_STILL_IMAGES);
+  // asked on every pass, so that no change of the HDR type before the start goes unseen
+  CServiceBroker::GetWinSystem()->IsDisplaySettled(false);
 
   if (tolerateStall && m_caching != CACHESTATE_DONE)
     SetCaching(CACHESTATE_DONE);
@@ -2718,7 +2742,13 @@ void CVideoPlayer::HandlePlaySpeed()
                             m_CurrentVideo.packets > 0 && m_playSpeed != DVD_PLAYSPEED_PAUSE;
     const std::optional<double> releaseLead =
         videoStart ? m_renderManager.GetReleaseLead() : std::nullopt;
-    m_startHeldForLead = videoStart && !releaseLead;
+    // and until the display shows a picture again, else the first seconds are played unseen
+    const bool displaySettled =
+        releaseLead && CServiceBroker::GetWinSystem()->IsDisplaySettled(true);
+    m_startHeldForLead = videoStart && !displaySettled;
+    // the window of the video lets the first picture through, and with it the HDR type
+    if (releaseLead && !displaySettled)
+      AnnounceStreamsReady();
 
     if (syncAudio)
     {
@@ -2805,23 +2835,8 @@ void CVideoPlayer::HandlePlaySpeed()
 
       m_syncTimer.Set(3000ms);
 
-      if (!m_State.streamsReady)
-      {
-        // Activate the fullscreen-video skin now that streams are ready, so
-        // video frames will fully paint the swap chain from the first frame
-        // the skin is visible.
-        if (m_playerOptions.fullscreen)
-        {
-          CServiceBroker::GetAppMessenger()->PostMsg(TMSG_SWITCHTOFULLSCREEN);
-        }
-
-        IPlayerCallback *cb = &m_callback;
-        CFileItem fileItem = m_item;
-        m_outboundEvents->Submit([=]() {
-          cb->OnAVStarted(fileItem);
-        });
-        m_State.streamsReady = true;
-      }
+      CServiceBroker::GetWinSystem()->SetVideoStarting(false);
+      AnnounceStreamsReady();
     }
   }
   else
@@ -3427,6 +3442,7 @@ void CVideoPlayer::OnExit()
   m_overlayContainer.Clear();
 
   CServiceBroker::GetWinSystem()->UnregisterRenderLoop(this);
+  CServiceBroker::GetWinSystem()->SetVideoStarting(false);
 
   IPlayerCallback *cb = &m_callback;
   CVideoSettings vs = m_processInfo->GetVideoSettings();
