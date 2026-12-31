@@ -110,16 +110,21 @@ private:
             if (sub_items.size() > 1)
             {
               double fps = CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS();
-              item_value = StringUtils::Left(sub_items.at(1), sub_items.at(1).length() - 4) + " ";
+              // VESA mode names carry a suffix after `hz`
+              const std::string& mode = sub_items.at(1);
+              const size_t rate_end = mode.find("hz");
+              const size_t rate_start = mode.find_last_not_of("0123456789", rate_end - 1) + 1;
+              const std::string rate = StringUtils::Mid(mode, rate_start, rate_end - rate_start);
+              item_value = StringUtils::Left(mode, rate_start) + " ";
 
               if (fps != floor(fps))
               {
-                float refreshrate = static_cast<float>(atof(StringUtils::Mid(sub_items.at(1), sub_items.at(1).length() - 4, 2).c_str())) / 1.001f;
+                float refreshrate = static_cast<float>(atof(rate.c_str())) / 1.001f;
                 float refreshrate_rounded = std::round(refreshrate * 1000.0f) / 1000.0f;
                 item_value += fmt::format("{:.6g}Hz", refreshrate_rounded);
               }
               else
-                item_value += StringUtils::Mid(sub_items.at(1), sub_items.at(1).length() - 4, 2) + "Hz";
+                item_value += rate + "Hz";
             }
           }
           else
