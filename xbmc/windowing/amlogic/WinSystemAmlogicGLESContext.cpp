@@ -363,6 +363,8 @@ void CWinSystemAmlogicGLESContext::PresentRender(bool rendered, bool videoLayer)
       !rendered && videoLayer)
     m_amlDisplay->aml_drmDevice_vsync();
 
+  HoldAfterHdrChange();
+
   if (m_delayDispReset && m_dispResetTimer.IsTimePast())
   {
     m_delayDispReset = false;

@@ -47,6 +47,19 @@
 
 using namespace KODI;
 
+namespace
+{
+// What the HDMI output signals, e.g. "SDR", "HDR10-GAMMA_ST2084" or "DolbyVision-Std"
+std::string GetOutputHdrStatus()
+{
+  CSysfsPath status{"/sys/class/amhdmitx/amhdmitx0/hdmi_hdr_status"};
+  const std::string hdrStatus = status.Get<std::string>().value_or("");
+
+  // HDR10+ metadata can come and go during a video, the display does not go dark for it
+  return hdrStatus == "HDR10Plus-VSIF" ? "HDR10-GAMMA_ST2084" : hdrStatus;
+}
+} // namespace
+
 std::unique_ptr<CAMLDisplay> CWinSystemAmlogic::m_amlDisplay = nullptr;
 
 CWinSystemAmlogic::CWinSystemAmlogic()
@@ -423,11 +436,13 @@ bool CWinSystemAmlogic::CreateNewWindow(const std::string& name,
   m_nWidth        = res.iWidth;
   m_nHeight       = res.iHeight;
   m_fRefreshRate  = res.fRefreshRate;
+  m_hdrStatus = GetOutputHdrStatus();
 
   int delay = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt("videoscreen.delayrefreshchange");
   if (delay > 0)
   {
-    m_delayDispReset = true;
+    // the output changes again with the first picture of an HDR video, hold it after that only
+    m_delayDispReset = !IsHdrChangeExpected();
     m_dispResetTimer.Set(std::chrono::milliseconds(static_cast<unsigned int>(delay * 100)));
   }
 
@@ -448,6 +463,50 @@ bool CWinSystemAmlogic::CreateNewWindow(const std::string& name,
   m_force_mode_switch = false;
   m_hotplug_mode_switch = false;
   return ret;
+}
+
+bool CWinSystemAmlogic::IsHdrChangeExpected()
+{
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  const StreamHdrType hdrType = GetGfxContext().GetHDRType();
+
+  return m_hdrStatus == "SDR" && player->IsRenderingVideoLayer() && IsHDRDisplay() &&
+         hdrType != StreamHdrType::HDR_TYPE_NONE && !aml_convert_to_sdr_by_vs_engine(hdrType);
+}
+
+void CWinSystemAmlogic::OnShowVideoLayer()
+{
+  // the output can have left HDR with the last video unseen, while the next one was opened
+  m_hdrStatus = GetOutputHdrStatus();
+}
+
+void CWinSystemAmlogic::HoldAfterHdrChange()
+{
+  const std::string hdrStatus = GetOutputHdrStatus();
+  if (hdrStatus == m_hdrStatus)
+    return;
+
+  m_hdrStatus = hdrStatus;
+
+  // without a video there is nothing to hold, and a game isn't held for a refresh rate either
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (!player->IsRenderingVideo() || player->IsPlayingGame() || IsHdrChangeExpected())
+    return;
+
+  // the display is dark after a new HDR type as it is after a new refresh rate
+  const int delay = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      "videoscreen.delayrefreshchange");
+  if (delay <= 0)
+    return;
+
+  CLog::LogF(LOGINFO, "HDMI output changed to {}, holding the video for {} ms", hdrStatus,
+             delay * 100);
+  m_delayDispReset = true;
+  m_dispResetTimer.Set(std::chrono::milliseconds(delay * 100));
+
+  std::unique_lock<CCriticalSection> lock(m_resourceSection);
+  for (IDispResource* resource : m_resources)
+    resource->OnLostDisplay();
 }
 
 bool CWinSystemAmlogic::DestroyWindow()

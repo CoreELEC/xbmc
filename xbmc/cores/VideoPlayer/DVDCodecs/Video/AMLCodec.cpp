@@ -3582,6 +3582,9 @@ void CAMLCodec::ShowMainVideo(const bool show)
   if (saved_disable_video == disable_video)
     return;
 
+  if (show)
+    static_cast<CWinSystemAmlogic*>(CServiceBroker::GetWinSystem())->OnShowVideoLayer();
+
   CSysfsPath("/sys/class/video/disable_video", disable_video);
   saved_disable_video = disable_video;
 }
