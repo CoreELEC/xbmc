@@ -2460,7 +2460,8 @@ bool CAMLCodec::OpenDecoder(CDVDStreamInfo &hints, bool doviIsFEL, StreamHdrType
     if (settings->GetBool(CSettings::SETTING_COREELEC_AMLOGIC_SDR2HDR) &&
         outputHdrType == StreamHdrType::HDR_TYPE_HDR10 && !m_processInfo.GetIsHdr10Plus())
       forceOutput = FORCE_OUTPUT_BT2020_PQ;
-    else if (settings->GetBool(CSettings::SETTING_COREELEC_AMLOGIC_HDR2SDR))
+    else if (settings->GetBool(CSettings::SETTING_COREELEC_AMLOGIC_HDR2SDR) &&
+             hints.hdrType != StreamHdrType::HDR_TYPE_NONE)
       forceOutput = FORCE_OUTPUT_BT709;
 
     if (forceOutput != FORCE_OUTPUT_DISABLED)
